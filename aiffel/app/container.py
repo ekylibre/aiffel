@@ -10,7 +10,7 @@ from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from aiffel.actions.service import ActionService
-from aiffel.channels.base import OutboundMessage
+from aiffel.channels.base import InboundMessage, OutboundMessage
 from aiffel.channels.dispatcher import Dispatcher
 from aiffel.channels.handlers import Handlers, placeholder_assistant
 from aiffel.channels.identity import IdentityService
@@ -203,9 +203,21 @@ def build_services(settings: Settings | None = None) -> Services:
         sessions, keyring, http, timedelta(minutes=settings.pairing_code_ttl_minutes)
     )
     # Extensions installées (paiement…) : elles complètent l'assemblage ci-dessous.
+    # Le répartiteur n'existe qu'une fois tout assemblé : les extensions l'appellent par ce relais.
+    relay: list[Services] = []
+
+    async def dispatch(message: InboundMessage) -> list[OutboundMessage]:
+        return await relay[0].dispatcher().handle(message)
+
     extensions = load_extensions(
         CoreServices(
-            settings, sessions, keyring, pairing, farms, _notifier(sessions, identities, telegram)
+            settings,
+            sessions,
+            keyring,
+            pairing,
+            farms,
+            _notifier(sessions, identities, telegram),
+            dispatch,
         )
     )
     pairing.on_farm_created = on_farm_created(extensions)
@@ -265,7 +277,7 @@ def build_services(settings: Settings | None = None) -> Services:
         if settings.stt_enabled
         else None
     )
-    return Services(
+    services = Services(
         settings=settings,
         engine=engine,
         sessions=sessions,
@@ -284,6 +296,8 @@ def build_services(settings: Settings | None = None) -> Services:
         memory=memory,
         lyvre=lyvre,
     )
+    relay.append(services)
+    return services
 
 
 def is_fully_configured(settings: Settings) -> bool:

@@ -45,6 +45,12 @@ ENTRY_POINT_GROUP = "aiffel.extensions"
 MIGRATIONS_GROUP = "aiffel.migrations"
 
 CommandHandler = Callable[["Caller", "FarmRef", InboundMessage], Awaitable[list[OutboundMessage]]]
+# Message d'une identité non appairée : réponse de l'extension, ou ``None`` pour laisser le cœur
+# inviter à l'appairage. Une extension peut y rattacher l'identité à un utilisateur (démo).
+UnpairedHandler = Callable[["Caller", InboundMessage], Awaitable[list[OutboundMessage] | None]]
+# Traitement complet d'un message entrant (identité, appairage, assistant), pour un canal que
+# l'extension sert elle-même (chat web de la démo…).
+Dispatch = Callable[[InboundMessage], Awaitable[list[OutboundMessage]]]
 Notify = Callable[[uuid.UUID, OutboundMessage], Awaitable[None]]
 
 
@@ -155,6 +161,8 @@ class CoreServices:
     farms: FarmContextService
     # Message proactif à une identité de canal (meilleur effort).
     notify: Notify
+    # Répartiteur des messages entrants, prêt une fois l'assemblage terminé (appel différé).
+    dispatch: Dispatch | None = None
 
 
 @dataclass
@@ -165,6 +173,7 @@ class Extension:
     # Boutons : préfixe de ``callback_data`` avant « : » (« bill:inv » → "bill").
     callbacks: dict[str, CommandHandler] = field(default_factory=dict)
     help_lines: list[str] = field(default_factory=list)
+    on_unpaired: UnpairedHandler | None = None
     routers: list[APIRouter] = field(default_factory=list)
     tools: list[ToolSpec] = field(default_factory=list)
     credit_policy: CreditPolicy | None = None

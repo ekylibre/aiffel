@@ -131,3 +131,46 @@ async def test_the_worker_runs_extension_tasks_and_survives_their_errors() -> No
     )
     await asyncio.wait_for(worker.run_forever(idle_sleep=0.01, stop=stop), timeout=5)
     assert runs.count("ok") == 2 and runs.count("échec") >= 1
+
+
+class NoEkylibreFarms(FakeFarms):
+    async def ekylibre(self, _farm: FarmRef, _user_id: uuid.UUID) -> None:
+        return None
+
+
+async def test_an_extension_can_welcome_unpaired_callers() -> None:
+    seen: list[str | None] = []
+
+    async def welcome(_caller: Caller, message: InboundMessage) -> list[OutboundMessage] | None:
+        seen.append(message.text)
+        return [OutboundMessage(text="Bienvenue")] if message.text == "salut" else None
+
+    pairing_calls: list[uuid.UUID] = []
+
+    class FakePairing:
+        ttl = __import__("datetime").timedelta(minutes=15)
+
+        async def create_code(self, identity_id: uuid.UUID) -> str:
+            pairing_calls.append(identity_id)
+            return "CODE"
+
+    handlers = Handlers(
+        FakePairing(),  # type: ignore[arg-type]
+        FakeFarms(),  # type: ignore[arg-type]
+        "https://app.aiffel.org",
+        extensions=[Extension(name="demo", on_unpaired=welcome)],
+    )
+    unpaired = Caller(uuid.uuid4(), None)
+    [reply] = await handlers.unpaired(unpaired, _message(kind=InboundKind.TEXT, text="salut"))
+    assert reply.text == "Bienvenue" and not pairing_calls
+    # L'extension décline : le cœur garde son comportement (invitation à /start).
+    await handlers.unpaired(unpaired, _message(kind=InboundKind.COMMAND, command="start"))
+    assert pairing_calls == [unpaired.identity_id] and seen == ["salut", None]
+
+
+async def test_start_without_ekylibre_confirms_the_farm_instead_of_pairing() -> None:
+    handlers = Handlers(None, NoEkylibreFarms(), "https://app.aiffel.org")  # type: ignore[arg-type]
+    [reply] = await handlers.paired(CALLER, _message(kind=InboundKind.COMMAND, command="start"))
+    assert (
+        reply.text.startswith("Vous êtes connecté à la ferme Ferme du Test") and not reply.buttons
+    )
