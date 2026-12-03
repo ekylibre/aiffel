@@ -16,6 +16,7 @@ TABLES = (
     "demo_tool_calls",
     "demo_budget_days",
     "demo_exports",
+    "demo_visitors",
 )
 
 VERSIONS: list[list[str]] = [
@@ -63,6 +64,14 @@ VERSIONS: list[list[str]] = [
         """GRANT SELECT, INSERT, UPDATE, DELETE ON aiffel.demo_state, aiffel.demo_turns,
             aiffel.demo_tool_calls, aiffel.demo_budget_days, aiffel.demo_exports TO aiffel_app""",
         "GRANT USAGE ON SEQUENCE aiffel.demo_tool_calls_id_seq TO aiffel_app",
+    ],
+    [
+        # Utilisateurs créés pour les visiteurs : supprimés à chaque rechargement.
+        """CREATE TABLE aiffel.demo_visitors (
+            user_id uuid PRIMARY KEY REFERENCES aiffel.users (id) ON DELETE CASCADE,
+            channel text NOT NULL,
+            created_at timestamptz NOT NULL DEFAULT now())""",
+        "GRANT SELECT, INSERT, DELETE ON aiffel.demo_visitors TO aiffel_app",
     ],
 ]
 

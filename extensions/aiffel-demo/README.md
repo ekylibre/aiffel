@@ -12,11 +12,13 @@ instance de démo.
 | `DEMO_LYVRE_URL` | Lyvre de la démo (défaut `https://demo.lyvre.org`) |
 | `LYVRE_DEMO_SERVICE_KEY` | clé `lyv_…` de lecture du dossier de démo (sans elle : pas d'outils Lyvre) |
 | `AIFFEL_DEMO_ADMIN_TOKEN` | jeton de `POST /demo/reload` et `GET /demo/status` (32 caractères au moins) |
+| `AIFFEL_DEMO_CONTACT` | contact affiché dans l'avertissement aux visiteurs (facultatif) |
+| `AIFFEL_DEMO_WEB_HOURLY` | questions par heure et par visiteur du chat web (défaut 30) |
 | `DEMO_DATA_REPO`, `AIFFEL_DEMO_CACHE_DIR` | dépôt du jeu (défaut `ekylibre/demo-data`) et cache des archives |
 
 Les visiteurs sont pseudonymisés dans le journal par un HMAC dont la clé est `AIFFEL_HASH_SALT`.
 
-Ce qu'elle ajoute (lots W3.2 à W3.4) :
+Ce qu'elle ajoute (lots W3.2 à W3.5) :
 
 - outils `fourmy_<nom>` (MCP de Fourmy, schémas figés dans `fourmy_tools.json`, régénérés par
   `python -m aiffel_demo.sync_tools`), pour la ferme de démo seulement ; `fourmy_proposer_intervention`
@@ -30,7 +32,14 @@ Ce qu'elle ajoute (lots W3.2 à W3.4) :
   partie `aiffel/` du jeu vérifiée par le manifeste ; ferme d'Aiffel au même identifiant que la
   ferme Fourmy, créée puis remise à zéro (conversations, propositions, mémoire, adhésions ; le
   journal d'audit est conservé) ; vérification que Fourmy et Lyvre répondent. Les alias de
-  `farm.yml` ne sont pas chargés : ils répètent les noms de Fourmy.
+  `farm.yml` ne sont pas chargés : ils répètent les noms de Fourmy ;
+- visiteurs sans appairage (crochet `on_unpaired`) : au premier message, Telegram ou web,
+  l'avertissement (fil public, conservation 12 mois, contact) puis un « Visiteur NNNN » salarié
+  de la ferme, sans droit de valider ; la question suivante part à Duke. Visiteurs et identités
+  supprimés à chaque rechargement ;
+- chat web `/demo` (page, `POST /demo/api/start`, `POST /demo/api/messages`, `GET /demo/api/feed`
+  pour le fil public des 50 derniers échanges, rafraîchi toutes les 15 s) : cookie signé, en-tête
+  `X-Demo` exigé, une question à la fois, quota horaire, 4 tours web simultanés au plus.
 
 Développement :
 

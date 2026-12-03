@@ -23,5 +23,9 @@ class DemoSettings(BaseSettings):
     # Jeu de démonstration (étiquettes GitHub) et cache local des archives.
     demo_data_repo: str = "ekylibre/demo-data"
     aiffel_demo_cache_dir: Path = Path("/tmp/aiffel-demo")
+    # Contact affiché dans l'avertissement aux visiteurs (adresse ou page), facultatif.
+    aiffel_demo_contact: str | None = None
+    # Chat web : messages par visiteur et par heure.
+    aiffel_demo_web_hourly: int = 30
     # Jeton de POST /demo/reload et GET /demo/status (32 caractères au moins, sinon routes fermées).
     aiffel_demo_admin_token: SecretStr | None = None

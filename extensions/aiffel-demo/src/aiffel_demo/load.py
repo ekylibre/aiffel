@@ -2,7 +2,7 @@
 
 La ferme d'Aiffel porte l'identifiant de la ferme Fourmy du jeu (``farm.uuid``) : elle est créée
 au premier chargement, puis remise à zéro à chaque chargement (conversations et messages,
-propositions en attente, mémoire, adhésions des visiteurs). Le journal d'audit n'est jamais
+propositions en attente, mémoire, visiteurs et leurs identités de canal). Le journal d'audit n'est jamais
 effacé : le rechargement y est inscrit. Fourmy et Lyvre sont lus par les outils de l'extension
 avec les clés de l'environnement : aucune connexion ni secret n'est enregistré dans le coffre.
 """
@@ -25,6 +25,7 @@ from aiffel.vault import Keyring
 from aiffel.vault.crypto import new_wrapped_data_key
 from aiffel_demo.bundle import DemoBundle
 from aiffel_demo.journal import DemoState
+from aiffel_demo.visitors import Visitors
 
 Caller = Callable[[str, dict[str, Any]], Awaitable[Any]]
 
@@ -66,12 +67,14 @@ async def load_demo(
         # Remise à zéro (les messages suivent leurs conversations).
         for model in (PendingAction, Conversation, FarmMemory, Membership):
             await session.execute(delete(model).where(model.farm_id == farm_id))
+        # Visiteurs (utilisateurs, identités de canal) : ils reverront l'avertissement.
+        visitors = await Visitors.reset(session)
         await audit.append(
             session,
             farm_id,
             "demo.reloaded",
             target=f"demo-data:{bundle.version}",
-            details={"ref": bundle.ref, "farm_created": created},
+            details={"ref": bundle.ref, "farm_created": created, "visitors": visitors},
         )
         await state.set(
             session,

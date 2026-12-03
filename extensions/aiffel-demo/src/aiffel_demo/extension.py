@@ -17,6 +17,8 @@ from aiffel_demo.lyvre import lyvre_demo_tools
 from aiffel_demo.routes import admin_router
 from aiffel_demo.service import DemoService
 from aiffel_demo.settings import DemoSettings
+from aiffel_demo.visitors import Visitors
+from aiffel_demo.web import web_router
 
 log = structlog.get_logger()
 
@@ -50,9 +52,9 @@ def build(core: CoreServices, settings: DemoSettings | None = None) -> Extension
     fourmy, lyvre = sources(settings, http)
     state = DemoState(core.sessions)
     salt = core.settings.hash_salt
-    journal = Journal(
-        core.sessions, state, salt.get_secret_value().encode() if salt else b"aiffel-demo"
-    )
+    key = salt.get_secret_value().encode() if salt else b"aiffel-demo"
+    journal = Journal(core.sessions, state, key)
+    visitors = Visitors(core.sessions, state, settings.aiffel_demo_contact)
     service = DemoService(settings, core.sessions, core.keyring, state, http, fourmy, lyvre)
 
     async def context_lines(farm_id: uuid.UUID) -> list[str]:
@@ -66,7 +68,17 @@ def build(core: CoreServices, settings: DemoSettings | None = None) -> Extension
     return Extension(
         name="demo",
         tools=tools,
-        routers=[admin_router(service)],
+        routers=[
+            admin_router(service),
+            web_router(
+                core.sessions,
+                core.dispatch,
+                key,
+                settings.aiffel_demo_web_hourly,
+                secure=core.settings.public_base_url.startswith("https://"),
+            ),
+        ],
+        on_unpaired=visitors.on_unpaired,
         on_tool_call=journal.on_tool_call,
         on_turn=journal.on_turn,
         context_lines=context_lines,
