@@ -4,7 +4,6 @@ from pathlib import Path
 
 import httpx
 import pytest
-
 from aiffel_demo.bundle import BundleError, fetch_bundle, read_bundle
 from bundles import FARM_ID, tarball, write_bundle
 

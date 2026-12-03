@@ -4,16 +4,16 @@ import uuid
 from datetime import date
 from typing import Any
 
+from aiffel_demo.lyvre import lyvre_demo_tools
+from aiffel_demo.routes import admin_router
+from aiffel_demo.service import ReloadStatus
+from aiffel_demo.settings import DemoSettings
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from aiffel.tools.catalog import phase1_tools
 from aiffel.tools.registry import ToolContext, ToolGateway
-from aiffel_demo.lyvre import lyvre_demo_tools
-from aiffel_demo.routes import admin_router
-from aiffel_demo.service import ReloadStatus
-from aiffel_demo.settings import DemoSettings
 
 TOKEN = "t" * 40
 DEMO = uuid.uuid4()

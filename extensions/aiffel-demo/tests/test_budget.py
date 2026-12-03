@@ -4,12 +4,12 @@ import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 
+from aiffel_demo.budget import EXHAUSTED, PRICES, DailyBudget, Pricing, paris_day, parse_prices
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aiffel.db.session import global_session
 from aiffel.extensions import UsageEvent
-from aiffel_demo.budget import EXHAUSTED, PRICES, DailyBudget, Pricing, paris_day, parse_prices
 
 Sessions = async_sessionmaker[AsyncSession]
 OPUS = "anthropic:claude-opus-5-5"

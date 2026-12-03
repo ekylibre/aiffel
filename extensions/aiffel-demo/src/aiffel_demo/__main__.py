@@ -6,6 +6,7 @@
     uv run python -m aiffel_demo export --day 2026-12-02     # export S3 d'un jour (refait avec --force)
     uv run python -m aiffel_demo to-eval --day 2026-12-02 > candidats.yaml
     uv run python -m aiffel_demo to-eval --file 02.jsonl.gz  # depuis un export téléchargé
+    uv run python -m aiffel_demo golden --out duke.md        # 20 questions types (vrais tours)
 
 Base et clé maître : celles de l'application (AIFFEL_DATABASE_URL, AIFFEL_MASTER_KEY) ; clés de
 Fourmy et de Lyvre : FOURMY_DEMO_API_KEY, LYVRE_DEMO_SERVICE_KEY ; stockage : AIFFEL_S3_*.
@@ -24,14 +25,12 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+import httpx
 import yaml  # type: ignore[import-untyped]
 
-import httpx
-
-from aiffel.db.session import make_engine, make_sessionmaker
+from aiffel.db.session import global_session, make_engine, make_sessionmaker
 from aiffel.settings import Settings
 from aiffel.vault import Keyring
-from aiffel.db.session import global_session
 from aiffel_demo.export import day_turns, decode
 from aiffel_demo.extension import exporter, sources
 from aiffel_demo.journal import DemoState
@@ -140,6 +139,22 @@ async def _to_eval(day: date | None, file: Path | None) -> int:
     return 0
 
 
+async def _golden(out: Path, only: list[str] | None) -> int:
+    from aiffel.app.container import build_services  # assemblage complet (clés, Fourmy, Lyvre)
+    from aiffel_demo import golden
+
+    cases = [c for c in golden.load_cases() if not only or c.id in only]
+    services = build_services()
+    try:
+        outcomes = await golden.run(services.dispatcher().handle, services.sessions, cases)
+    finally:
+        await services.aclose()
+    out.write_text(golden.report(outcomes, DemoSettings().aiffel_demo_model), encoding="utf-8")
+    passed = sum(o.passed for o in outcomes)
+    print(f"{passed}/{len(outcomes)} questions avec les bons outils ; rapport : {out}")
+    return 0 if passed == len(outcomes) else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m aiffel_demo")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -154,7 +169,12 @@ def main(argv: list[str] | None = None) -> int:
     source = to_eval.add_mutually_exclusive_group(required=True)
     source.add_argument("--day", type=date.fromisoformat)
     source.add_argument("--file", type=Path)
+    ask = commands.add_parser("golden", help="pose les questions types à Duke (tours payés)")
+    ask.add_argument("--out", type=Path, default=Path("duke-golden.md"))
+    ask.add_argument("--only", nargs="*", help="identifiants de questions")
     args = parser.parse_args(argv)
+    if args.command == "golden":
+        return asyncio.run(_golden(args.out, args.only))
     if args.command == "export":
         return asyncio.run(_export(args.day, args.force))
     if args.command == "to-eval":

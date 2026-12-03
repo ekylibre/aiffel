@@ -4,16 +4,16 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from aiffel_demo.bundle import read_bundle
+from aiffel_demo.journal import DemoState
+from aiffel_demo.load import load_demo
+from bundles import FARM_ID, write_bundle
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aiffel.db.models import AuditLog, Conversation, Farm, Membership, User
 from aiffel.db.session import farm_session, global_session
 from aiffel.vault import Keyring
-from aiffel_demo.bundle import read_bundle
-from aiffel_demo.journal import DemoState
-from aiffel_demo.load import load_demo
-from bundles import FARM_ID, write_bundle
 
 Sessions = async_sessionmaker[AsyncSession]
 FARM = uuid.UUID(FARM_ID)
@@ -57,6 +57,7 @@ async def test_load_creates_then_resets_the_demo_farm(
         farm = await session.get(Farm, FARM)
         actions = list(await session.scalars(select(AuditLog.action)))
     assert farm is not None and farm.name == "GAEC JOULIN"
+    assert farm.settings["llm"] == {"model": "haiku"}  # Claude Haiku 5.5, comme avec /modele
     assert actions.count("demo.reloaded") >= 2  # journal d'audit jamais effacé
     async with global_session(app_sessions) as session:
         assert await session.get(User, visitor.id) is not None

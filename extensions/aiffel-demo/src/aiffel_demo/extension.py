@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import timedelta
 from decimal import Decimal
-
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -13,6 +13,7 @@ import structlog
 
 from aiffel.connectors.lyvre.client import LyvreClient
 from aiffel.extensions import CoreServices, Extension, Periodic
+from aiffel.providers.catalog import by_key
 from aiffel.vault import SecretValue
 from aiffel_demo.budget import DailyBudget, Pricing, parse_prices
 from aiffel_demo.export import Exporter
@@ -29,6 +30,8 @@ from aiffel_demo.web import web_router
 
 log = structlog.get_logger()
 
+# Persona de Duke et savoir-faire de la démo (remplacent ceux du cœur du même nom).
+RUNTIME_DIR = Path(__file__).with_name("runtime")
 FOURMY_LINE = "- Fourmy (gestion de la ferme) : connecté"
 LYVRE_LINE = "- Lyvre (comptabilité) : connecté, en lecture"
 DEMO_LINE = "- Ferme de démonstration partagée, remise à zéro chaque nuit"
@@ -78,9 +81,10 @@ def build(core: CoreServices, settings: DemoSettings | None = None) -> Extension
     salt = core.settings.hash_salt
     key = salt.get_secret_value().encode() if salt else b"aiffel-demo"
     pricing = Pricing(parse_prices(settings.aiffel_demo_prices), settings.aiffel_demo_eur_per_usd)
-    budget = DailyBudget(
-        pricing, Decimal(str(settings.aiffel_demo_daily_eur)), core.settings.llm_model
-    )
+    choice = by_key(settings.aiffel_demo_model)
+    if choice is None:
+        raise RuntimeError(f"AIFFEL_DEMO_MODEL inconnu : {settings.aiffel_demo_model}")
+    budget = DailyBudget(pricing, Decimal(str(settings.aiffel_demo_daily_eur)), choice.model)
     journal = Journal(core.sessions, state, key, pricing)
     visitors = Visitors(core.sessions, state, settings.aiffel_demo_contact)
     service = DemoService(settings, core.sessions, core.keyring, state, http, fourmy, lyvre)
@@ -99,6 +103,7 @@ def build(core: CoreServices, settings: DemoSettings | None = None) -> Extension
     return Extension(
         name="demo",
         tools=tools,
+        runtime_dir=RUNTIME_DIR,
         routers=[
             admin_router(service),
             web_router(

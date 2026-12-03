@@ -7,9 +7,9 @@ from datetime import date
 from typing import Any
 
 import pytest
+from aiffel_demo.fourmy import SCHEMAS, FourmyError, FourmyMcp, fourmy_tools
 
 from aiffel.tools.registry import ToolContext, ToolGateway
-from aiffel_demo.fourmy import SCHEMAS, FourmyError, FourmyMcp, fourmy_tools
 
 DEMO = uuid.uuid4()
 

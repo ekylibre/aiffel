@@ -5,6 +5,12 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from aiffel_demo.bundle import read_bundle
+from aiffel_demo.journal import DemoState
+from aiffel_demo.load import load_demo
+from aiffel_demo.visitors import NOT_READY, RETENTION, Visitors
+from aiffel_demo.web import COOKIE, Limiter, Signer, web_router
+from bundles import FARM_ID, write_bundle
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
@@ -19,12 +25,6 @@ from aiffel.db.session import farm_session, global_session
 from aiffel.extensions import Extension
 from aiffel.farm_context import FarmContextService, FarmRef
 from aiffel.vault import Keyring, SecretValue
-from aiffel_demo.bundle import read_bundle
-from aiffel_demo.journal import DemoState
-from aiffel_demo.load import load_demo
-from aiffel_demo.visitors import NOT_READY, RETENTION, Visitors
-from aiffel_demo.web import COOKIE, Limiter, Signer, web_router
-from bundles import FARM_ID, write_bundle
 
 Sessions = async_sessionmaker[AsyncSession]
 FARM = uuid.UUID(FARM_ID)

@@ -49,6 +49,7 @@ async def load_demo(
     *,
     fourmy: Caller | None = None,
     lyvre: Caller | None = None,
+    llm_model: str = "haiku",
 ) -> LoadResult:
     spec = bundle.farm["farm"]
     farm_id = uuid.UUID(str(spec["uuid"]))
@@ -64,6 +65,9 @@ async def load_demo(
             await session.flush()
         else:
             farm.name = name
+        # Modèle de la démo, choisi comme avec /modele (les visiteurs, salariés, n'y touchent pas).
+        # Nouveau dictionnaire : la colonne JSONB n'est pas suivie en profondeur.
+        farm.settings = {**(farm.settings or {}), "llm": {"model": llm_model}}
         # Remise à zéro (les messages suivent leurs conversations).
         for model in (PendingAction, Conversation, FarmMemory, Membership):
             await session.execute(delete(model).where(model.farm_id == farm_id))

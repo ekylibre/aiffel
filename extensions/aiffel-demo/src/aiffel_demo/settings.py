@@ -35,6 +35,8 @@ class DemoSettings(BaseSettings):
     aiffel_s3_region: str = "us-east-1"
     aiffel_s3_access_key: SecretStr | None = None
     aiffel_s3_secret_key: SecretStr | None = None
+    # Modèle de la ferme de démo (clé du catalogue de /modele : haiku, sonnet, opus…).
+    aiffel_demo_model: str = "haiku"
     # Budget d'IA de la démo (clé de la plateforme), en euros par jour (heure de Paris), taux de
     # conversion des prix (en dollars) et prix propres, JSON {"modèle": {"input": …, "output": …,
     # "cache_read": …, "cache_write": …}} en dollars par million de jetons.

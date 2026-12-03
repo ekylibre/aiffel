@@ -82,6 +82,7 @@ class DemoService:
                 bundle,
                 fourmy=self.fourmy,
                 lyvre=self.lyvre,
+                llm_model=self.settings.aiffel_demo_model,
             )
             self.status.state, self.status.ref = "done", bundle.ref
             self.status.result = {

@@ -3,15 +3,15 @@
 import uuid
 from datetime import UTC, datetime
 
+from aiffel_demo import migrations
+from aiffel_demo.budget import PRICES, Pricing
+from aiffel_demo.journal import RESULT_MAX_BYTES, DemoState, Journal
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aiffel.db.session import global_session
 from aiffel.extensions import ToolCallEvent, TurnEvent
 from aiffel.testing import Database
-from aiffel_demo import migrations
-from aiffel_demo.budget import PRICES, Pricing
-from aiffel_demo.journal import RESULT_MAX_BYTES, DemoState, Journal
 
 Sessions = async_sessionmaker[AsyncSession]
 
