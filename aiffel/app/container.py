@@ -31,6 +31,7 @@ from aiffel.extensions import (
     on_tool_call,
     on_turn,
     on_usage,
+    runtime_overlays,
 )
 from aiffel.farm_context import FarmContextService
 from aiffel.farm_llm import FarmLLMService
@@ -238,7 +239,7 @@ def build_services(settings: Settings | None = None) -> Services:
             [*phase1_tools(), *propose_tools(), *(t for e in extensions for t in e.tools)],
             on_tool_call=on_tool_call(extensions),
         ),
-        AgentRuntime.load(),
+        AgentRuntime.load(overlays=runtime_overlays(extensions)),
         lexicon=lexicon,
         max_iterations=settings.agent_max_iterations,
         model_label=f"{settings.llm_provider}:{settings.llm_model}",

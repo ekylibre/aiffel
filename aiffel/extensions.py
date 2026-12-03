@@ -19,6 +19,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from importlib.metadata import entry_points
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 import structlog
@@ -190,6 +191,8 @@ class Extension:
     on_turn: TurnHook | None = None
     context_lines: ContextLines | None = None
     periodic: list[Periodic] = field(default_factory=list)
+    # Contenu d'agent propre (arborescence de ``runtime/``) : remplace celui du cœur nom pour nom.
+    runtime_dir: Path | None = None
     aclose: Callable[[], Awaitable[None]] | None = None
 
 
@@ -213,6 +216,10 @@ def load_extensions(core: CoreServices, factories: list[Factory] | None = None) 
         raise RuntimeError(f"Une seule règle de crédit possible : {policies}")
     log.info("extensions.loaded", names=names)
     return loaded
+
+
+def runtime_overlays(extensions: list[Extension]) -> list[Path]:
+    return [e.runtime_dir for e in extensions if e.runtime_dir is not None]
 
 
 def credit_policy(extensions: list[Extension]) -> CreditPolicy | None:

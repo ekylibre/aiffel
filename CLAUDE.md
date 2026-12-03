@@ -176,7 +176,9 @@ le déploiement : `python -m aiffel.channels.telegram.webhook set` enregistre le
   de ferme et de consommation, journal des tours (`on_tool_call`, `on_turn` : un `turn_id` relie
   les appels d'outils à leur tour ; une erreur d'extension est journalisée, jamais propagée) et
   lignes du contexte volatil (`context_lines`, par ex. « Fourmy : connecté »), accueil des identités non appairées
-  (`on_unpaired`) et accès au répartiteur pour un canal qu'elle sert (`CoreServices.dispatch`). Ses tables éventuelles viennent de ses migrations
+  (`on_unpaired`), accès au répartiteur pour un canal qu'elle sert (`CoreServices.dispatch`) et
+  contenu d'agent propre (`runtime_dir`, même arborescence que `runtime/` : remplace l'agent, une
+  règle ou un savoir-faire du même nom). Ses tables éventuelles viennent de ses migrations
   (`aiffel.migrations`), lancées par `aiffel.db.deploy` après celles du cœur.
 - Aiffel en ligne : `ekylibre-billing-client` (dépôt privé `ekylibre/ekylibre-billing`, dossier
   `client/`) est installé dans l'image par l'argument de build `AIFFEL_EXTENSIONS` ; il parle au

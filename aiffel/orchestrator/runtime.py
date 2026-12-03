@@ -5,10 +5,15 @@
 - ``skills/<nom>/SKILL.md`` : workflows chargés à la demande (seuls ``name`` et ``description``
   figurent dans le prompt ; le corps est lu par l'outil ``load_skill``).
 
+Une extension peut apporter son propre contenu (``Extension.runtime_dir``, même arborescence) :
+il remplace, nom pour nom, l'agent, une règle (même nom de fichier) ou un savoir-faire (même
+``name``), et ajoute les autres.
+
 Le prompt « stable » ne dépend d'aucune ferme : il est identique d'une requête à l'autre et donc
 mis en cache.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -48,17 +53,31 @@ class AgentRuntime:
     skills: dict[str, Document]
 
     @classmethod
-    def load(cls, root: Path = RUNTIME_DIR, agent: str = "assistant") -> "AgentRuntime":
-        agent_doc = parse_markdown((root / "agents" / agent / "AGENT.md").read_text(), agent)
-        rules = tuple(
-            parse_markdown(path.read_text(), path.stem)
-            for path in sorted((root / "rules").glob("*.md"))
+    def load(
+        cls,
+        root: Path = RUNTIME_DIR,
+        agent: str = "assistant",
+        overlays: Sequence[Path] = (),
+    ) -> "AgentRuntime":
+        agent_doc: Document | None = None
+        rules: dict[str, Document] = {}
+        skills: dict[str, Document] = {}
+        for base in (root, *overlays):
+            path = base / "agents" / agent / "AGENT.md"
+            if path.is_file():
+                agent_doc = parse_markdown(path.read_text(), agent)
+            for path in sorted((base / "rules").glob("*.md")):
+                rules[path.name] = parse_markdown(path.read_text(), path.stem)
+            for path in sorted((base / "skills").glob("*/SKILL.md")):
+                doc = parse_markdown(path.read_text(), path.parent.name)
+                skills[doc.name] = doc
+        if agent_doc is None:
+            raise FileNotFoundError(f"agents/{agent}/AGENT.md introuvable")
+        return cls(
+            agent_doc,
+            tuple(rules[name] for name in sorted(rules)),
+            {name: skills[name] for name in sorted(skills)},
         )
-        skills = {}
-        for path in sorted((root / "skills").glob("*/SKILL.md")):
-            doc = parse_markdown(path.read_text(), path.parent.name)
-            skills[doc.name] = doc
-        return cls(agent_doc, rules, skills)
 
     def stable_prompt(self) -> str:
         parts = [self.agent.body, "# Règles"]
