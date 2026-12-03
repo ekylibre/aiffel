@@ -1,0 +1,168 @@
+# Démo publique d'Aiffel sur Eyona (Duke, ferme fictive GAEC JOULIN) : demo.aiffel.org. Stack Swarm pour
+# Dokploy (type Compose, mode « Stack »), à côté de compose.demo.yml (docker compose, essai local).
+# Procédure : docs/ops/demo.md.
+#
+# Différences avec compose.demo.yml :
+#   - pas de ``build`` : l'image (extension aiffel-demo comprise, argument AIFFEL_LOCAL_EXTENSIONS) est
+#     construite par l'application Dokploy « aiffel-demo-image » et poussée sur registry.ekylibre.farm ;
+#   - pas d'ordre de démarrage (Swarm ignore depends_on) : migrate est rejoué jusqu'à réussir, app et
+#     worker sont relancés tant que la base ou le schéma ne sont pas prêts ;
+#   - tout est sur un même worker (DEMO_NODE, défaut ek-node02) : la base garde son volume local, app et
+#     worker partagent le cache des archives de demo-data ;
+#   - noms de services propres à la démo sur dokploy-network (aiffel-demo-app, aiffel-demo-worker),
+#     la base reste sur le réseau de la stack.
+#
+# Secrets : Infisical (/demo-aiffel, /demo-shared) et onglet Environment de Dokploy.
+# Domaine : demo.aiffel.org → service aiffel-demo-app, port 8000, HTTPS.
+
+x-image: &image
+  # Message de ${VAR:?msg} sans tiret ni deux-points (docker stack deploy les lirait comme un défaut).
+  image: ${AIFFEL_IMAGE:?requise}
+
+x-app-env: &app-env
+  AIFFEL_ENV: production
+  AIFFEL_LOG_LEVEL: ${AIFFEL_LOG_LEVEL:-INFO}
+  AIFFEL_PUBLIC_BASE_URL: ${AIFFEL_PUBLIC_BASE_URL:-https://demo.aiffel.org}
+  AIFFEL_DATABASE_URL: postgresql+psycopg://aiffel_app:${AIFFEL_APP_PASSWORD:?requise}@db:5432/aiffel
+  AIFFEL_MASTER_KEY: ${AIFFEL_MASTER_KEY:?requise}
+  AIFFEL_HASH_SALT: ${AIFFEL_HASH_SALT:?requise}
+  AIFFEL_TELEGRAM_BOT_TOKEN: ${AIFFEL_TELEGRAM_BOT_TOKEN:?requise}
+  AIFFEL_TELEGRAM_WEBHOOK_SECRET: ${AIFFEL_TELEGRAM_WEBHOOK_SECRET:?requise}
+  AIFFEL_ANTHROPIC_API_KEY: ${AIFFEL_ANTHROPIC_API_KEY:?requise}
+  AIFFEL_LLM_PROVIDER: anthropic
+  AIFFEL_LLM_MODEL: ${AIFFEL_LLM_MODEL:-claude-haiku-5-5}
+  AIFFEL_LLM_EFFORT: ${AIFFEL_LLM_EFFORT:-medium}
+  AIFFEL_PLANTNET_API_KEY: ${AIFFEL_PLANTNET_API_KEY:-}
+  AIFFEL_STT_ENABLED: ${AIFFEL_STT_ENABLED:-false}
+  AIFFEL_DEMO: "1"
+  AIFFEL_DEMO_ADMIN_TOKEN: ${AIFFEL_DEMO_ADMIN_TOKEN:?requise}
+  AIFFEL_DEMO_MODEL: ${AIFFEL_DEMO_MODEL:-haiku}
+  AIFFEL_DEMO_DAILY_EUR: ${AIFFEL_DEMO_DAILY_EUR:-1.0}
+  AIFFEL_DEMO_CONTACT: ${AIFFEL_DEMO_CONTACT:-https://ekylibre.com}
+  AIFFEL_DEMO_CACHE_DIR: /var/cache/aiffel
+  DEMO_DATA_REPO: ${DEMO_DATA_REPO:-ekylibre/demo-data}
+  # Fourmy et Lyvre par leur nom public : alias de lan-relay sur dokploy-network.
+  DEMO_FOURMY_URL: ${DEMO_FOURMY_URL:-https://demo.fourmy.org}
+  FOURMY_DEMO_API_KEY: ${FOURMY_DEMO_API_KEY:?requise}
+  DEMO_LYVRE_URL: ${DEMO_LYVRE_URL:-https://demo.lyvre.org}
+  LYVRE_DEMO_SERVICE_KEY: ${LYVRE_DEMO_SERVICE_KEY:?requise}
+  AIFFEL_S3_ENDPOINT: ${AIFFEL_S3_ENDPOINT:-}
+  AIFFEL_S3_BUCKET: ${AIFFEL_S3_BUCKET:-demo}
+  AIFFEL_S3_PREFIX: ${AIFFEL_S3_PREFIX:-conversations/}
+  AIFFEL_S3_REGION: ${AIFFEL_S3_REGION:-us-east-1}
+  AIFFEL_S3_ACCESS_KEY: ${AIFFEL_S3_ACCESS_KEY:-}
+  AIFFEL_S3_SECRET_KEY: ${AIFFEL_S3_SECRET_KEY:-}
+
+x-node: &on-demo-node
+  placement:
+    constraints:
+      - node.hostname == ${DEMO_NODE:-ek-node02}
+
+services:
+  db:
+    image: postgres:16.8-alpine
+    environment:
+      POSTGRES_DB: aiffel
+      POSTGRES_USER: aiffel
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?requise}
+    volumes:
+      - aiffel-demo-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aiffel -d aiffel"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    # Base rechargée chaque nuit depuis demo-data : exclue des sauvegardes (ek-backup).
+    labels:
+      ekylibre.backup: "false"
+    deploy:
+      replicas: 1
+      <<: *on-demo-node
+      restart_policy:
+        condition: any
+      resources:
+        limits:
+          memory: 512M
+    networks:
+      - aiffel-internal
+
+  migrate:
+    <<: *image
+    command: ["python", "-m", "aiffel.db.deploy"]
+    environment:
+      AIFFEL_MIGRATION_DATABASE_URL: postgresql+psycopg://aiffel:${POSTGRES_PASSWORD}@db:5432/aiffel
+      AIFFEL_APP_PASSWORD: ${AIFFEL_APP_PASSWORD}
+    healthcheck:
+      disable: true
+    deploy:
+      replicas: 1
+      <<: *on-demo-node
+      restart_policy:
+        # Rejoué jusqu'à réussir (base pas encore prête), puis reste « Complete ».
+        condition: on-failure
+        delay: 5s
+        max_attempts: 10
+    networks:
+      - aiffel-internal
+
+  aiffel-demo-app:
+    <<: *image
+    environment:
+      <<: *app-env
+    volumes:
+      - aiffel-demo-cache:/var/cache/aiffel
+    healthcheck:
+      test:
+        ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 60s
+    deploy:
+      replicas: 1
+      <<: *on-demo-node
+      update_config:
+        order: stop-first
+      restart_policy:
+        condition: any
+        delay: 10s
+      resources:
+        limits:
+          memory: 1G
+    networks:
+      - aiffel-internal
+      - dokploy-network
+
+  aiffel-demo-worker:
+    <<: *image
+    command: ["python", "-m", "aiffel.worker"]
+    environment:
+      <<: *app-env
+    volumes:
+      - aiffel-demo-cache:/var/cache/aiffel
+    healthcheck:
+      disable: true
+    deploy:
+      replicas: 1
+      <<: *on-demo-node
+      update_config:
+        order: stop-first
+      restart_policy:
+        condition: any
+        delay: 10s
+      resources:
+        limits:
+          memory: 512M
+    networks:
+      - aiffel-internal
+      - dokploy-network
+
+volumes:
+  aiffel-demo-db-data:
+  aiffel-demo-cache:
+
+networks:
+  aiffel-internal:
+    driver: overlay
+  dokploy-network:
+    external: true

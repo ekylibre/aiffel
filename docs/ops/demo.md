@@ -37,25 +37,29 @@ Réglages facultatifs (défauts dans le compose) : `AIFFEL_DEMO_MODEL` (`haiku`)
 `AIFFEL_DEMO_DAILY_EUR` (1), `AIFFEL_DEMO_CONTACT` (`https://ekylibre.com`),
 `AIFFEL_STT_ENABLED` (`false`), `AIFFEL_PLANTNET_API_KEY` (vide : pas d'analyse de photo).
 
-## 2. Application Dokploy
+## 2. Dokploy (Eyona)
 
-Projet `demo-aiffel` sur Eyona, application **Compose**, source GitHub `ekylibre/aiffel`, branche
-`main` (ou la branche de la démo tant qu'elle n'est pas fusionnée), chemin
-`docker/compose.demo.yml`. Domaine : service `app`, port `8000`, host `demo.aiffel.org`, HTTPS
-(Let's Encrypt).
+Projet `demo-aiffel`, comme ekylibre-billing (règle « registry obligatoire » de la plateforme) :
 
-Commande (champ « Command ») :
+- application **`aiffel-demo-image`** : source GitHub `ekylibre/aiffel`, branche `main`, build
+  Dockerfile `docker/Dockerfile` (contexte `.`), argument `AIFFEL_LOCAL_EXTENSIONS=aiffel-demo`,
+  registry `ekylibre_farm`, 0 réplica : elle ne sert qu'à construire et pousser l'image ;
+- compose **`aiffel-demo`**, mode **Stack**, chemin `docker/compose.demo.stack.yml` ;
+  `AIFFEL_IMAGE` = l'image poussée (`registry.ekylibre.farm/dokploy/<appName de l'image>:latest`),
+  `DEMO_NODE` (défaut `ek-node02`), les secrets du § 1 en références
+  `${{vault.infisical-prod.<dossier>:<CLE>}}`. Domaine : service `aiffel-demo-app`, port `8000`,
+  host `demo.aiffel.org`, HTTPS (Let's Encrypt).
 
-```
-compose -p <appName> --env-file docker/.env -f docker/compose.demo.yml up -d --build --remove-orphans
-```
+Pour une nouvelle version : déployer `aiffel-demo-image`, puis `aiffel-demo`. La base porte
+l'étiquette `ekylibre.backup=false` : `ek-backup` ne la sauvegarde pas (rechargée chaque nuit).
+`docker/compose.demo.yml` reste pour l'essai local (`docker compose … up --build`).
 
 ## 3. Premier déploiement
 
-1. Déployer : `db`, puis `migrate` (cœur, puis tables `demo_*` ; code 0 attendu), puis `app` et
-   `worker`.
+1. Déployer l'image puis la stack : `migrate` est rejoué jusqu'à réussir (cœur, puis tables
+   `demo_*`), `aiffel-demo-app` et `aiffel-demo-worker` redémarrent jusqu'à ce que le schéma soit prêt.
 2. `curl -fsS https://demo.aiffel.org/healthz` et `/readyz`.
-3. Charger la ferme, dans le conteneur `app` :
+3. Charger la ferme, dans le conteneur `aiffel-demo-app` :
    ```bash
    python -m aiffel_demo load            # dernière version publiée de demo-data
    ```
@@ -64,12 +68,12 @@ compose -p <appName> --env-file docker/.env -f docker/compose.demo.yml up -d --b
    curl -fsS -X POST -H "Authorization: Bearer $AIFFEL_DEMO_ADMIN_TOKEN" https://demo.aiffel.org/demo/reload
    curl -fsS -H "Authorization: Bearer $AIFFEL_DEMO_ADMIN_TOKEN" https://demo.aiffel.org/demo/status
    ```
-4. Webhook du bot Duke, dans le conteneur `app` : `python -m aiffel.channels.telegram.webhook set`.
+4. Webhook du bot Duke, dans le conteneur `aiffel-demo-app` : `python -m aiffel.channels.telegram.webhook set`.
 5. Essais :
    - Telegram : `/start` à `@duke_demo_farm_bot`, avertissement, puis « Sur quelles parcelles
      y a-t-il du blé cette campagne ? » (US-3, partie Fourmy) ;
    - web : `https://demo.aiffel.org/demo`, même question ; elle apparaît dans le fil public ;
-   - questions types, dans le conteneur `app` (21 vrais tours, environ 0,03 € avec Haiku) :
+   - questions types, dans le conteneur `aiffel-demo-app` (21 vrais tours, environ 0,03 € avec Haiku) :
      `python -m aiffel_demo golden --out /tmp/duke.md`, puis relire le rapport. Attendu : 21/21 avec
      les bons outils ; pour `ca-ble-parcelles` (US-3), le chiffre d'affaires du blé et ses parcelles,
      les mêmes que `bin/recette.py` de demo-data. Essai local du 03/12/2026 : 21/21, 0,03 €, 2 min ;
