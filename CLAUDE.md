@@ -11,7 +11,7 @@ l'abonnement hébergé d'Ekylibre SAS (Aiffel + Fourmy + Lyvre, facturé par `ek
 - Plan d'implémentation phase 1 : `claudedocs/workflow_phase1_prototype.md`
 - Plan d'implémentation du pivot (état des tranches) : `claudedocs/workflow_pivot_fourmy_billing.md`
 - Installation libre (mode auto-hébergé) : `docs/ops/install-libre.md`
-- Déploiement Dokploy (offre hébergée) : `docs/ops/dokploy.md`
+- Déploiement Dokploy (offre hébergée) : `docs/ops/dokploy.md` ; démo publique : `docs/ops/demo.md`
 
 ## Pivot ADR-10 (fusionné le 2026-11-20)
 
@@ -185,7 +185,8 @@ le déploiement : `python -m aiffel.channels.telegram.webhook set` enregistre le
   service billing autonome par HTTP (`AIFFEL_BILLING_API_URL`, `AIFFEL_BILLING_API_KEY`) et n'a
   aucune table dans la base d'Aiffel. Le cœur ne doit **jamais** importer une extension
   (`tests/isolation/test_core_vs_billing.py`, bloquant).
-- `extensions/` : extensions locales (développement) ; l'image installe ce qui s'y trouve.
+- `extensions/` : extensions locales ; l'image n'installe que celles que nomme l'argument de build
+  `AIFFEL_LOCAL_EXTENSIONS` (`aiffel-demo` pour la démo, `docker/compose.demo.yml`).
 - `aiffel.testing` : fixtures pytest (base migrée, rôle applicatif, `create_farm`) pour les tests
   du cœur et des extensions.
 

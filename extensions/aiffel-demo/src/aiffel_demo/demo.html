@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duke, l'assistant du GAEC JOULIN — démo d'Aiffel</title>
+<style>
+  :root { --ink: #1f2a1c; --muted: #5d6b58; --line: #d8dfd2; --bg: #f6f8f3; --accent: #2f6b2a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+  header { padding: 1rem 1.25rem; border-bottom: 1px solid var(--line); background: #fff; }
+  header h1 { margin: 0; font-size: 1.25rem; }
+  header p { margin: .25rem 0 0; color: var(--muted); font-size: .9rem; }
+  main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; padding: 1rem; max-width: 1200px; margin: auto; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+  section { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 1rem; min-width: 0; }
+  h2 { margin: 0 0 .75rem; font-size: 1rem; }
+  #log { min-height: 300px; max-height: 60vh; overflow-y: auto; display: flex; flex-direction: column; gap: .5rem; }
+  .msg { padding: .5rem .75rem; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .me { align-self: flex-end; background: #e3efdf; max-width: 85%; }
+  .duke { align-self: flex-start; background: #f1f3ee; max-width: 95%; }
+  .wait { color: var(--muted); font-style: italic; }
+  form { display: flex; gap: .5rem; margin-top: .75rem; }
+  textarea { flex: 1; font: inherit; padding: .5rem; border: 1px solid var(--line); border-radius: 6px; resize: vertical; min-height: 2.75rem; }
+  button { font: inherit; padding: .5rem 1rem; border: 0; border-radius: 6px; background: var(--accent); color: #fff; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  #warning { border-left: 4px solid #c58b1a; background: #fff8e8; padding: .75rem; border-radius: 4px; }
+  #feed { max-height: 70vh; overflow-y: auto; }
+  .turn { border-bottom: 1px solid var(--line); padding: .5rem 0; font-size: .9rem; }
+  .turn .who { color: var(--muted); font-size: .8rem; }
+  .turn details summary { cursor: pointer; }
+  footer { text-align: center; color: var(--muted); font-size: .8rem; padding: 1rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🦉 Duke, l'assistant du GAEC JOULIN</h1>
+  <p>Démo d'Aiffel sur une ferme fictive : parcellaire et interventions dans Fourmy, comptabilité dans Lyvre.</p>
+</header>
+<main>
+  <section aria-labelledby="chat-title">
+    <h2 id="chat-title">Discuter avec Duke</h2>
+    <div id="warning">
+      <p><strong>Démo publique.</strong> Vos questions et les réponses de Duke sont visibles des autres visiteurs
+      (fil public, sans votre nom), conservées 12 mois pour améliorer l'assistant, puis effacées.
+      N'y mettez aucune donnée personnelle. Les données de la ferme sont fictives et remises à zéro chaque nuit.</p>
+      <button id="accept" type="button">J'ai compris, commencer</button>
+      <p id="unavailable" role="alert" hidden>La démo ne répond pas pour le moment. Réessayez dans quelques minutes.</p>
+    </div>
+    <div id="log" role="log" aria-live="polite" hidden></div>
+    <form id="ask" hidden>
+      <textarea id="text" aria-label="Votre question" maxlength="2000" required placeholder="Qu'a-t-on semé sur le Petit champ ?"></textarea>
+      <button type="submit">Envoyer</button>
+    </form>
+  </section>
+  <section aria-labelledby="feed-title">
+    <h2 id="feed-title">Fil public des échanges</h2>
+    <div id="feed"><p class="wait">Chargement…</p></div>
+  </section>
+</main>
+<footer>Données : jeu de démonstration ekylibre/demo-data, licence CC-BY-SA-4.0. Aiffel est un logiciel libre (AGPL).</footer>
+<script>
+  const log = document.getElementById("log");
+  const form = document.getElementById("ask");
+  const input = document.getElementById("text");
+  const headers = { "Content-Type": "application/json", "X-Demo": "1" };
+
+  function bubble(text, cls) {
+    const div = document.createElement("div");
+    div.className = "msg " + cls;
+    div.textContent = text;
+    log.appendChild(div);
+    log.scrollTop = log.scrollHeight;
+    return div;
+  }
+
+  function show(replies) {
+    for (const r of replies) {
+      const div = bubble(r.text, "duke");
+      for (const l of r.links || []) {
+        const a = document.createElement("a");
+        a.href = l.url; a.textContent = " " + l.label; a.rel = "noopener";
+        div.appendChild(a);
+      }
+    }
+  }
+
+  async function post(url, body) {
+    const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(body || {}) });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    return res.json();
+  }
+
+  document.getElementById("accept").addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    try {
+      const data = await post("/demo/api/start");
+      document.getElementById("warning").hidden = true;
+      log.hidden = false; form.hidden = false;
+      show(data.replies);
+      input.focus();
+    } catch (err) {
+      e.target.disabled = false;
+      document.getElementById("unavailable").hidden = false;
+    }
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text) return;
+    const button = form.querySelector("button");
+    button.disabled = true; input.value = "";
+    bubble(text, "me");
+    const wait = bubble("Duke réfléchit…", "duke wait");
+    try {
+      const data = await post("/demo/api/messages", { text });
+      wait.remove();
+      show(data.replies);
+      loadFeed();
+    } catch (err) {
+      wait.textContent = "Pas de réponse pour le moment. Réessayez.";
+    } finally {
+      button.disabled = false; input.focus();
+    }
+  });
+
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
+  });
+
+  async function loadFeed() {
+    try {
+      const res = await fetch("/demo/api/feed");
+      const data = await res.json();
+      const feed = document.getElementById("feed");
+      feed.replaceChildren();
+      if (!data.items.length) {
+        const p = document.createElement("p"); p.className = "wait";
+        p.textContent = "Aucun échange pour le moment."; feed.appendChild(p);
+      }
+      for (const t of data.items) {
+        const div = document.createElement("div"); div.className = "turn";
+        const who = document.createElement("div"); who.className = "who";
+        who.textContent = t.visitor + " · " + (t.channel === "telegram" ? "Telegram" : "web") + " · " +
+          new Date(t.at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+        const q = document.createElement("div"); q.textContent = "❓ " + t.question;
+        const d = document.createElement("details");
+        const s = document.createElement("summary"); s.textContent = "Réponse de Duke";
+        const a = document.createElement("div"); a.className = "msg duke"; a.textContent = t.answer;
+        d.append(s, a); div.append(who, q, d); feed.appendChild(div);
+      }
+    } catch (err) { /* fil indisponible : nouvel essai au prochain tour */ }
+  }
+  loadFeed();
+  setInterval(loadFeed, 15000);
+</script>
+</body>
+</html>
