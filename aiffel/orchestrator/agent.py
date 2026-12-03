@@ -7,6 +7,7 @@ sont conservés (``messages``), sur une fenêtre courte.
 """
 
 import asyncio
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -23,7 +24,7 @@ from aiffel.channels.dispatcher import Caller
 from aiffel.connectors.lyvre.client import DOMAIN_LABELS
 from aiffel.db.models import Conversation, FarmMemory, Message
 from aiffel.db.session import farm_session
-from aiffel.extensions import UsageEvent, UsageHook
+from aiffel.extensions import ContextLines, TurnEvent, TurnHook, TurnOutcome, UsageEvent, UsageHook
 from aiffel.farm_context import EkylibreAccess, FarmContextService, FarmRef
 from aiffel.farm_llm import NoPlatformCredit, ResolvedLLM
 from aiffel.lyvre import LyvreAccess, LyvreService
@@ -105,6 +106,9 @@ class Orchestrator:
     llm: LLMResolver | None = None
     # Consommation de chaque tour, transmise aux extensions (mesure, quota…).
     on_usage: UsageHook | None = None
+    # Tour terminé (journal des extensions) et lignes de contexte qu'elles ajoutent au prompt.
+    on_turn: TurnHook | None = None
+    context_lines: ContextLines | None = None
     memory: MemoryService | None = None
     # Photos : Pl@ntNet et le téléchargement auprès du canal (en mémoire, borné).
     plantnet: PlantNetLike | None = None
@@ -132,12 +136,44 @@ class Orchestrator:
         if not text:
             return [OutboundMessage(text="Écrivez-moi votre question. /aide")]
 
+        started = time.monotonic()
+        turn_id = uuid.uuid4()
+
+        async def done(
+            answer: str,
+            outcome: TurnOutcome,
+            model: str,
+            usage: Usage | None = None,
+            tool_calls: int = 0,
+        ) -> None:
+            if self.on_turn is None or caller.user_id is None:
+                return
+            used = usage or Usage()
+            await self.on_turn(
+                TurnEvent(
+                    farm_id=farm.farm_id,
+                    turn_id=turn_id,
+                    user_id=caller.user_id,
+                    channel=message.channel,
+                    at=datetime.now(UTC),
+                    question=text,
+                    answer=answer,
+                    model=model,
+                    outcome=outcome,
+                    tokens_in=used.input_tokens + used.cache_read_tokens + used.cache_write_tokens,
+                    tokens_out=used.output_tokens,
+                    latency_ms=int((time.monotonic() - started) * 1000),
+                    tool_calls=tool_calls,
+                )
+            )
+
         provider, label = self.provider, self.model_label
         platform, budget = True, None
         if self.llm is not None:
             try:
                 resolved = await self.llm.resolve(farm.farm_id)
             except NoPlatformCredit as exc:
+                await done(exc.message, "no_credit", label)
                 return [OutboundMessage(text=exc.message)]
             provider = resolved.provider if resolved else None
             if resolved is not None:
@@ -147,6 +183,7 @@ class Orchestrator:
                     resolved.token_budget,
                 )
         if provider is None:
+            await done(NO_MODEL, "no_model", label)
             return [OutboundMessage(text=NO_MODEL)]
 
         access = await self.farms.ekylibre(farm, caller.user_id)
@@ -185,6 +222,7 @@ class Orchestrator:
             photos=photos,
             lyvre=lyvre.client if lyvre else None,
             lyvre_domains=lyvre.reads if lyvre else frozenset(),
+            turn_id=turn_id,
         )
         open_proposal = (
             await self.actions.open_proposal(farm.farm_id, caller.user_id, "intervention")
@@ -203,6 +241,7 @@ class Orchestrator:
             answer, usage = await self._loop(provider, ctx, messages, open_proposal, budget)
         except LLMError as exc:
             log.warning("agent.llm_error", error=str(exc))
+            await done(UNAVAILABLE, "error", label, tool_calls=ctx.tool_calls)
             return [
                 OutboundMessage(text=UNAVAILABLE),
                 *await self._after_refusal(ctx, farm, access, caller.user_id),
@@ -216,6 +255,13 @@ class Orchestrator:
         # L'historique ne garde que du texte : on y note qu'une photo accompagnait la question.
         recorded = f"[Photo] {text}" if photos else text
         await self._record(farm.farm_id, conversation_id, recorded, answer, usage, label, platform)
+        outcomes: dict[str, TurnOutcome] = {
+            REFUSED: "refused",
+            TOO_LONG: "too_long",
+            BUDGET_EXHAUSTED: "budget",
+        }
+        outcome = outcomes.get(answer, "ok")
+        await done(answer, outcome, label, usage, ctx.tool_calls)
         replies = [OutboundMessage(text=answer)]
         if ctx.proposals:
             # Récapitulatif produit par le code à partir de la charge utile réelle : c'est lui que
@@ -223,7 +269,7 @@ class Orchestrator:
             proposal = ctx.proposals[-1]
             replies.append(
                 OutboundMessage(
-                    text=f"{proposal.summary}\n\nValidez pour enregistrer dans Ekylibre.",
+                    text=f"{proposal.summary}\n\nValidez pour enregistrer dans {proposal.target}.",
                     buttons=[
                         [
                             Button(
@@ -284,6 +330,8 @@ class Orchestrator:
         token_budget: int | None = None,
     ) -> tuple[str, Usage]:
         volatile = self._volatile(ctx)
+        if self.context_lines is not None:
+            volatile += "".join(f"\n{line}" for line in await self.context_lines(ctx.farm_id))
         if open_proposal:
             volatile += (
                 "\n- Proposition en attente de validation "
@@ -308,8 +356,12 @@ class Orchestrator:
                 log.info("agent.platform_budget")
                 return BUDGET_EXHAUSTED, usage
             messages.append({"role": "assistant", "content": result.assistant_content})
+            seq = ctx.tool_calls
             outcomes = await asyncio.gather(
-                *(self.gateway.execute(ctx, call.name, call.input) for call in result.tool_calls)
+                *(
+                    self.gateway.execute(ctx, call.name, call.input, seq + i)
+                    for i, call in enumerate(result.tool_calls)
+                )
             )
             # Tous les résultats dans un seul message, dans l'ordre des appels.
             messages.append(
@@ -338,8 +390,11 @@ class Orchestrator:
             f"- Ferme : {ctx.farm_name}",
             f"- Interlocuteur : {role}",
             f"- Date du jour : {ctx.today.isoformat()} (campagne en cours : {ctx.today.year})",
-            f"- Ekylibre : {'connecté' if ctx.ekylibre else 'non connecté'}",
         ]
+        if ctx.ekylibre is not None:
+            # Ferme raccordée à Ekylibre (avant Fourmy) ; les autres sources s'annoncent par les
+            # lignes de contexte des extensions.
+            lines.append("- Ekylibre : connecté")
         if ctx.role == "owner":
             if ctx.lyvre is not None:
                 domains = ", ".join(DOMAIN_LABELS.get(d, d) for d in sorted(ctx.lyvre_domains))

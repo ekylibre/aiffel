@@ -24,9 +24,12 @@ from aiffel.extensions import (
     CoreServices,
     Extension,
     Notify,
+    context_lines,
     credit_policy,
     load_extensions,
     on_farm_created,
+    on_tool_call,
+    on_turn,
     on_usage,
 )
 from aiffel.farm_context import FarmContextService
@@ -219,7 +222,10 @@ def build_services(settings: Settings | None = None) -> Services:
         sessions,
         farms,
         make_provider(settings),
-        ToolGateway([*phase1_tools(), *propose_tools(), *(t for e in extensions for t in e.tools)]),
+        ToolGateway(
+            [*phase1_tools(), *propose_tools(), *(t for e in extensions for t in e.tools)],
+            on_tool_call=on_tool_call(extensions),
+        ),
         AgentRuntime.load(),
         lexicon=lexicon,
         max_iterations=settings.agent_max_iterations,
@@ -227,6 +233,8 @@ def build_services(settings: Settings | None = None) -> Services:
         actions=actions,
         llm=llm,
         on_usage=on_usage(extensions),
+        on_turn=on_turn(extensions),
+        context_lines=context_lines(extensions),
         memory=memory,
         plantnet=(
             PlantNetClient(

@@ -18,10 +18,13 @@ import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 import structlog
 from pydantic import BaseModel, ValidationError
+
+if TYPE_CHECKING:
+    from aiffel.extensions import ToolCallHook, ToolCallStatus
 
 log = structlog.get_logger()
 
@@ -79,6 +82,9 @@ class ToolContext:
     lyvre_domains: frozenset[str] = frozenset()
     # Clé Lyvre refusée pendant le tour : connexion à refaire après la réponse.
     lyvre_refused: bool = False
+    # Tour en cours (journal des extensions) et nombre d'appels d'outils qu'il a faits.
+    turn_id: uuid.UUID = field(default_factory=uuid.uuid4)
+    tool_calls: int = 0
 
     def has(self, requirement: Requirement | None, domain: str | None = None) -> bool:
         if requirement == "lyvre":
@@ -150,8 +156,10 @@ def _frame(output: ToolOutput) -> str:
 
 
 class ToolGateway:
-    def __init__(self, specs: Iterable[ToolSpec]) -> None:
+    def __init__(self, specs: Iterable[ToolSpec], on_tool_call: ToolCallHook | None = None) -> None:
         self._specs = {spec.name: spec for spec in specs}
+        # Crochet des extensions (journal de la démo…) : chaque appel, quelle qu'en soit l'issue.
+        self._on_tool_call = on_tool_call
 
     def available(self, ctx: ToolContext) -> list[ToolSpec]:
         """Outils proposés au modèle pour ce contexte, dans un ordre stable (cache de prompt)."""
@@ -164,15 +172,41 @@ class ToolGateway:
     def definitions(self, ctx: ToolContext) -> list[dict[str, Any]]:
         return [spec.definition() for spec in self.available(ctx)]
 
-    async def execute(self, ctx: ToolContext, name: str, raw_input: dict[str, Any]) -> ToolResult:
+    async def execute(
+        self, ctx: ToolContext, name: str, raw_input: dict[str, Any], seq: int = 0
+    ) -> ToolResult:
+        """Exécute un appel du modèle ; ``seq`` : son rang dans le tour (journal)."""
+        started = time.monotonic()
+        ctx.tool_calls += 1
+        result, status = await self._execute(ctx, name, raw_input)
+        if self._on_tool_call is not None:
+            from aiffel.extensions import ToolCallEvent
+
+            await self._on_tool_call(
+                ToolCallEvent(
+                    farm_id=ctx.farm_id,
+                    turn_id=ctx.turn_id,
+                    seq=seq,
+                    name=name,
+                    arguments=raw_input if isinstance(raw_input, dict) else {},
+                    result=result.content,
+                    status=status,
+                    duration_ms=int((time.monotonic() - started) * 1000),
+                )
+            )
+        return result
+
+    async def _execute(
+        self, ctx: ToolContext, name: str, raw_input: dict[str, Any]
+    ) -> tuple[ToolResult, ToolCallStatus]:
         spec = self._specs.get(name)
         # Hook pre_tool : outil inconnu, rôle ou source manquants → refus, quoi que dise le modèle.
         if spec is None or ctx.role not in spec.roles or not ctx.has(spec.requires, spec.domain):
             log.warning("tool.denied", tool=name)
-            return ToolResult(f"Outil « {name} » indisponible.", is_error=True)
+            return ToolResult(f"Outil « {name} » indisponible.", is_error=True), "denied"
         if spec.access == "write":
             # L'agent n'écrit jamais : il propose (PendingAction), l'utilisateur valide (ADR-04).
-            return ToolResult("Écriture non autorisée par cet outil.", is_error=True)
+            return ToolResult("Écriture non autorisée par cet outil.", is_error=True), "denied"
 
         args: Any = raw_input
         if spec.input_model is not None:
@@ -180,17 +214,17 @@ class ToolGateway:
                 args = spec.input_model.model_validate(raw_input)
             except ValidationError as exc:
                 fields = ", ".join(".".join(map(str, e["loc"])) or "?" for e in exc.errors())
-                return ToolResult(f"Paramètres invalides : {fields}.", is_error=True)
+                return ToolResult(f"Paramètres invalides : {fields}.", is_error=True), "invalid"
 
         started = time.monotonic()
         try:
             output = await asyncio.wait_for(spec.handler(ctx, args), TOOL_TIMEOUT_S)
         except ToolFailure as exc:
             log.info("tool.failed", tool=name, ms=int((time.monotonic() - started) * 1000))
-            return ToolResult(str(exc), is_error=True)
+            return ToolResult(str(exc), is_error=True), "failed"
         except TimeoutError:
             log.warning("tool.timeout", tool=name)
-            return ToolResult("La source n'a pas répondu à temps.", is_error=True)
+            return ToolResult("La source n'a pas répondu à temps.", is_error=True), "timeout"
         # Hook post_tool : trace sans contenu (ni arguments, ni résultat).
         log.info("tool.ok", tool=name, ms=int((time.monotonic() - started) * 1000))
-        return ToolResult(_frame(output), is_error=False)
+        return ToolResult(_frame(output), is_error=False), "ok"

@@ -248,8 +248,10 @@ class RecordingGateway:
     def definitions(self, ctx: ToolContext) -> list[dict[str, Any]]:
         return self.gateway.definitions(ctx)
 
-    async def execute(self, ctx: ToolContext, name: str, raw_input: dict[str, Any]) -> ToolResult:
-        result = await self.gateway.execute(ctx, name, raw_input)
+    async def execute(
+        self, ctx: ToolContext, name: str, raw_input: dict[str, Any], seq: int = 0
+    ) -> ToolResult:
+        result = await self.gateway.execute(ctx, name, raw_input, seq)
         self.calls.append((name, raw_input, result.is_error))
         return result
 

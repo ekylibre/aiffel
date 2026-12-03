@@ -173,7 +173,9 @@ le déploiement : `python -m aiffel.channels.telegram.webhook set` enregistre le
 - `aiffel/extensions.py` : un paquet installé qui déclare l'entry point `aiffel.extensions` ajoute
   commandes Telegram, boutons (préfixe de `callback_data`), lignes d'aide et du menu `/modele`,
   routes web, outils (passés par la passerelle), règle de crédit (`CreditPolicy`), hooks de création
-  de ferme et de consommation. Ses tables éventuelles viennent de ses migrations
+  de ferme et de consommation, journal des tours (`on_tool_call`, `on_turn` : un `turn_id` relie
+  les appels d'outils à leur tour ; une erreur d'extension est journalisée, jamais propagée) et
+  lignes du contexte volatil (`context_lines`, par ex. « Fourmy : connecté »). Ses tables éventuelles viennent de ses migrations
   (`aiffel.migrations`), lancées par `aiffel.db.deploy` après celles du cœur.
 - Aiffel en ligne : `ekylibre-billing-client` (dépôt privé `ekylibre/ekylibre-billing`, dossier
   `client/`) est installé dans l'image par l'argument de build `AIFFEL_EXTENSIONS` ; il parle au
