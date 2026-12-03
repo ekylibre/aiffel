@@ -9,16 +9,28 @@ instance de démo.
 | `AIFFEL_DEMO=1` | active l'extension |
 | `DEMO_FOURMY_URL` | Fourmy de la démo (défaut `https://demo.fourmy.org`) |
 | `FOURMY_DEMO_API_KEY` | clé `fmy_…` de Duke, la même que celle du chargeur de Fourmy (obligatoire) |
-| `AIFFEL_DEMO_VISITOR_KEY` | clé du HMAC qui pseudonymise les visiteurs dans le journal |
+| `DEMO_LYVRE_URL` | Lyvre de la démo (défaut `https://demo.lyvre.org`) |
+| `LYVRE_DEMO_SERVICE_KEY` | clé `lyv_…` de lecture du dossier de démo (sans elle : pas d'outils Lyvre) |
+| `AIFFEL_DEMO_ADMIN_TOKEN` | jeton de `POST /demo/reload` et `GET /demo/status` (32 caractères au moins) |
+| `DEMO_DATA_REPO`, `AIFFEL_DEMO_CACHE_DIR` | dépôt du jeu (défaut `ekylibre/demo-data`) et cache des archives |
 
-Ce qu'elle ajoute (lots W3.2 et W3.3) :
+Les visiteurs sont pseudonymisés dans le journal par un HMAC dont la clé est `AIFFEL_HASH_SALT`.
+
+Ce qu'elle ajoute (lots W3.2 à W3.4) :
 
 - outils `fourmy_<nom>` (MCP de Fourmy, schémas figés dans `fourmy_tools.json`, régénérés par
   `python -m aiffel_demo.sync_tools`), pour la ferme de démo seulement ; `fourmy_proposer_intervention`
   dépose une proposition que le responsable valide dans Fourmy ;
 - journal des échanges (`demo_turns`, `demo_tool_calls`) par les crochets `on_turn` et
   `on_tool_call` du cœur ; tables `demo_state`, `demo_budget_days`, `demo_exports` ;
-- ligne « Fourmy : connecté » dans le contexte du prompt de la ferme de démo.
+- outils `lyvre_<nom>` de la démo (lecture seule, clé de service) : mêmes noms que ceux du cœur,
+  qu'ils remplacent, mais ouverts aux visiteurs salariés et limités à la ferme de démo ;
+- lignes « Fourmy : connecté », « Lyvre : connecté » dans le contexte du prompt de la ferme de démo ;
+- chargement idempotent (`python -m aiffel_demo load [--ref TAG | --path DIR]`, `POST /demo/reload`) :
+  partie `aiffel/` du jeu vérifiée par le manifeste ; ferme d'Aiffel au même identifiant que la
+  ferme Fourmy, créée puis remise à zéro (conversations, propositions, mémoire, adhésions ; le
+  journal d'audit est conservé) ; vérification que Fourmy et Lyvre répondent. Les alias de
+  `farm.yml` ne sont pas chargés : ils répètent les noms de Fourmy.
 
 Développement :
 

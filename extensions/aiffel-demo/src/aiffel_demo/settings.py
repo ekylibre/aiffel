@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -11,7 +13,15 @@ class DemoSettings(BaseSettings):
 
     # Instance de démonstration : sans ce drapeau, l'extension ne fait rien.
     aiffel_demo: bool = False
-    # Fourmy de la démo (demo.fourmy.org) et clé d'API de Duke (fmy_…), la même que celle que le
-    # chargeur de Fourmy enregistre (FOURMY_DEMO_API_KEY).
+    # Fourmy de la démo et clé d'API de Duke (fmy_…), la même que celle que le chargeur de Fourmy
+    # enregistre (FOURMY_DEMO_API_KEY).
     demo_fourmy_url: str = "https://demo.fourmy.org"
     fourmy_demo_api_key: SecretStr | None = None
+    # Lyvre de la démo et clé de service (lyv_…, lecture) ; sans clé, pas d'outils Lyvre.
+    demo_lyvre_url: str = "https://demo.lyvre.org"
+    lyvre_demo_service_key: SecretStr | None = None
+    # Jeu de démonstration (étiquettes GitHub) et cache local des archives.
+    demo_data_repo: str = "ekylibre/demo-data"
+    aiffel_demo_cache_dir: Path = Path("/tmp/aiffel-demo")
+    # Jeton de POST /demo/reload et GET /demo/status (32 caractères au moins, sinon routes fermées).
+    aiffel_demo_admin_token: SecretStr | None = None
