@@ -15,11 +15,12 @@ instance de démo.
 | `AIFFEL_DEMO_CONTACT` | contact affiché dans l'avertissement aux visiteurs (facultatif) |
 | `AIFFEL_DEMO_WEB_HOURLY` | questions par heure et par visiteur du chat web (défaut 30) |
 | `AIFFEL_S3_ENDPOINT`, `AIFFEL_S3_BUCKET` (`demo`), `AIFFEL_S3_PREFIX` (`conversations/`), `AIFFEL_S3_REGION`, `AIFFEL_S3_ACCESS_KEY`, `AIFFEL_S3_SECRET_KEY` | export quotidien du journal (stockage compatible S3, adressage par chemin) ; sans eux, pas d'export ni de purge |
+| `AIFFEL_DEMO_DAILY_EUR` (1), `AIFFEL_DEMO_EUR_PER_USD` (0,95), `AIFFEL_DEMO_PRICES` | budget d'IA par jour (heure de Paris), conversion, prix propres en JSON (`{"modèle": {"input", "output", "cache_read", "cache_write"}}`, $/M jetons) |
 | `DEMO_DATA_REPO`, `AIFFEL_DEMO_CACHE_DIR` | dépôt du jeu (défaut `ekylibre/demo-data`) et cache des archives |
 
 Les visiteurs sont pseudonymisés dans le journal par un HMAC dont la clé est `AIFFEL_HASH_SALT`.
 
-Ce qu'elle ajoute (lots W3.2 à W3.6) :
+Ce qu'elle ajoute (lots W3.2 à W3.7) :
 
 - outils `fourmy_<nom>` (MCP de Fourmy, schémas figés dans `fourmy_tools.json`, régénérés par
   `python -m aiffel_demo.sync_tools`), pour la ferme de démo seulement ; `fourmy_proposer_intervention`
@@ -46,7 +47,13 @@ Ce qu'elle ajoute (lots W3.2 à W3.6) :
   de 30 jours déjà exportés. Commandes : `python -m aiffel_demo export --day J [--force]`,
   `python -m aiffel_demo to-eval --day J` (ou `--file`) : candidats au format du corpus de
   `tests/eval`, à annoter avant d'entrer dans le banc. L'effacement après 365 jours se fait sur le
-  stockage (`rclone delete --min-age 365d`, QuObjects ne gardant pas la règle de cycle de vie).
+  stockage (`rclone delete --min-age 365d`, QuObjects ne gardant pas la règle de cycle de vie) ;
+- budget de la démo (`credit_policy`, `on_usage`) : coût de chaque tour calculé à partir des
+  jetons (entrée, sortie, cache lu et écrit) et d'une table de prix, cumulé par jour dans
+  `demo_budget_days` et noté dans `demo_turns.cost_eur` ; au-delà du budget, message fixe de Duke
+  jusqu'au lendemain ; sinon plafond de jetons du tour = reste du jour au prix de l'entrée du
+  modèle de la plateforme (`AIFFEL_LLM_MODEL`). Un modèle inconnu est compté au prix du plus cher.
+  Avec 1 € : quelques dizaines de tours sur Claude Opus 5.5, plusieurs centaines sur Haiku 5.5.
 
 Développement :
 

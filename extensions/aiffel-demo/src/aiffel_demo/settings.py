@@ -35,5 +35,11 @@ class DemoSettings(BaseSettings):
     aiffel_s3_region: str = "us-east-1"
     aiffel_s3_access_key: SecretStr | None = None
     aiffel_s3_secret_key: SecretStr | None = None
+    # Budget d'IA de la démo (clé de la plateforme), en euros par jour (heure de Paris), taux de
+    # conversion des prix (en dollars) et prix propres, JSON {"modèle": {"input": …, "output": …,
+    # "cache_read": …, "cache_write": …}} en dollars par million de jetons.
+    aiffel_demo_daily_eur: float = 1.0
+    aiffel_demo_eur_per_usd: float = 0.95
+    aiffel_demo_prices: str | None = None
     # Jeton de POST /demo/reload et GET /demo/status (32 caractères au moins, sinon routes fermées).
     aiffel_demo_admin_token: SecretStr | None = None

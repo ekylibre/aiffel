@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import timedelta
+from decimal import Decimal
 
 from typing import Any
 
@@ -13,6 +14,7 @@ import structlog
 from aiffel.connectors.lyvre.client import LyvreClient
 from aiffel.extensions import CoreServices, Extension, Periodic
 from aiffel.vault import SecretValue
+from aiffel_demo.budget import DailyBudget, Pricing, parse_prices
 from aiffel_demo.export import Exporter
 from aiffel_demo.fourmy import FourmyMcp, fourmy_tools
 from aiffel_demo.journal import DemoState, Journal
@@ -75,7 +77,11 @@ def build(core: CoreServices, settings: DemoSettings | None = None) -> Extension
     state = DemoState(core.sessions)
     salt = core.settings.hash_salt
     key = salt.get_secret_value().encode() if salt else b"aiffel-demo"
-    journal = Journal(core.sessions, state, key)
+    pricing = Pricing(parse_prices(settings.aiffel_demo_prices), settings.aiffel_demo_eur_per_usd)
+    budget = DailyBudget(
+        pricing, Decimal(str(settings.aiffel_demo_daily_eur)), core.settings.llm_model
+    )
+    journal = Journal(core.sessions, state, key, pricing)
     visitors = Visitors(core.sessions, state, settings.aiffel_demo_contact)
     service = DemoService(settings, core.sessions, core.keyring, state, http, fourmy, lyvre)
 
@@ -104,6 +110,8 @@ def build(core: CoreServices, settings: DemoSettings | None = None) -> Extension
             ),
         ],
         on_unpaired=visitors.on_unpaired,
+        credit_policy=budget,
+        on_usage=budget.on_usage,
         on_tool_call=journal.on_tool_call,
         on_turn=journal.on_turn,
         context_lines=context_lines,

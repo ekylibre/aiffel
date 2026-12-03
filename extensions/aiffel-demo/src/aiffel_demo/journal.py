@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aiffel.db.session import global_session
 from aiffel.extensions import ToolCallEvent, TurnEvent
+from aiffel_demo.budget import Pricing
 
 RESULT_MAX_BYTES = 64 * 1024
 STATE_TTL_S = 30.0
@@ -65,9 +66,14 @@ class DemoState:
 
 class Journal:
     def __init__(
-        self, sessions: async_sessionmaker[AsyncSession], state: DemoState, visitor_key: bytes
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        state: DemoState,
+        visitor_key: bytes,
+        pricing: Pricing | None = None,
     ) -> None:
         self.sessions = sessions
+        self.pricing = pricing
         self.state = state
         self._visitor_key = visitor_key
 
@@ -102,13 +108,24 @@ class Journal:
         if not await self._is_demo(event.farm_id):
             return
         version = await self.state.dataset_version()
+        cost = (
+            self.pricing.cost_eur(
+                event.model,
+                event.tokens_in,
+                event.tokens_out,
+                event.cache_read_tokens,
+                event.cache_write_tokens,
+            )
+            if self.pricing is not None
+            else 0
+        )
         async with global_session(self.sessions) as session:
             await session.execute(
                 text(
                     "INSERT INTO aiffel.demo_turns (id, at, channel, visitor, question, answer, "
-                    "model, tokens_in, tokens_out, latency_ms, tool_calls, outcome, "
+                    "model, tokens_in, tokens_out, cost_eur, latency_ms, tool_calls, outcome, "
                     "dataset_version) VALUES (:id, :at, :channel, :visitor, :question, :answer, "
-                    ":model, :tin, :tout, :ms, :calls, :outcome, :version)"
+                    ":model, :tin, :tout, :cost, :ms, :calls, :outcome, :version)"
                 ),
                 {
                     "id": event.turn_id,
@@ -120,6 +137,7 @@ class Journal:
                     "model": event.model,
                     "tin": event.tokens_in,
                     "tout": event.tokens_out,
+                    "cost": cost,
                     "ms": event.latency_ms,
                     "calls": event.tool_calls,
                     "outcome": event.outcome,

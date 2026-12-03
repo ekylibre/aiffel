@@ -10,6 +10,7 @@ from aiffel.db.session import global_session
 from aiffel.extensions import ToolCallEvent, TurnEvent
 from aiffel.testing import Database
 from aiffel_demo import migrations
+from aiffel_demo.budget import PRICES, Pricing
 from aiffel_demo.journal import RESULT_MAX_BYTES, DemoState, Journal
 
 Sessions = async_sessionmaker[AsyncSession]
@@ -42,7 +43,7 @@ async def test_journal_records_demo_turns_only(app_sessions: Sessions) -> None:
     demo, other, user = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     async with global_session(app_sessions) as session:
         await state.set(session, farm_id=str(demo), dataset_version="2026.12.0")
-    journal = Journal(app_sessions, state, b"k" * 32)
+    journal = Journal(app_sessions, state, b"k" * 32, Pricing(PRICES, 0.95))
 
     turn = uuid.uuid4()
     await journal.on_tool_call(
@@ -57,7 +58,7 @@ async def test_journal_records_demo_turns_only(app_sessions: Sessions) -> None:
         turns = (
             await session.execute(
                 text(
-                    "SELECT id, visitor, outcome, dataset_version FROM aiffel.demo_turns "
+                    "SELECT id, visitor, outcome, dataset_version, cost_eur FROM aiffel.demo_turns "
                     "WHERE id = :id"
                 ),
                 {"id": turn},
@@ -76,7 +77,9 @@ async def test_journal_records_demo_turns_only(app_sessions: Sessions) -> None:
             text("SELECT count(*) FROM aiffel.demo_turns WHERE visitor = :v AND id <> :id"),
             {"v": journal.visitor(user), "id": turn},
         )
-    [(_, visitor, outcome, version)] = turns
+    [(_, visitor, outcome, version, cost)] = turns
+    # Haiku 5.5 : 1 200 jetons en entrée, 80 en sortie.
+    assert float(cost) == round((1200 * 0.10 + 80 * 0.50) / 1_000_000 * 0.95, 6)
     assert visitor == journal.visitor(user) and str(user) not in visitor and len(visitor) == 16
     assert (outcome, version) == ("ok", "2026.12.0")
     [(tool, arguments, length)] = calls
