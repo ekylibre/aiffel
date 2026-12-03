@@ -96,6 +96,11 @@ class Handlers:
         return [OutboundMessage(text=f"{text}\n{url}")]
 
     async def unpaired(self, caller: Caller, message: InboundMessage) -> list[OutboundMessage]:
+        for extension in self.extensions:
+            if extension.on_unpaired is not None:
+                replies = await extension.on_unpaired(caller, message)
+                if replies is not None:
+                    return replies
         if message.kind is InboundKind.COMMAND and message.command == "start":
             return await self.invite(caller, WELCOME)
         return [
@@ -115,7 +120,9 @@ class Handlers:
         if message.kind is InboundKind.COMMAND:
             if message.command == "start":
                 access = await self.farms.ekylibre(farm, caller.user_id)
-                if access is None or access.client is None:
+                # Un lien d'appairage seulement si la connexion Ekylibre est à refaire : une
+                # ferme sans Ekylibre (Fourmy, démo) n'a rien à reconnecter.
+                if access is not None and access.client is None:
                     return await self.invite(caller, f"Reconnexion à la ferme {farm.name}.")
                 return [OutboundMessage(text=f"Vous êtes connecté à la ferme {farm.name}. /aide")]
             if message.command in ("aide", "help"):

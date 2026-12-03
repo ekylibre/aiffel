@@ -18,7 +18,7 @@ from aiffel.connectors.ekylibre.auth import EkylibreInstance
 from aiffel.connectors.plantnet.client import Match
 from aiffel.db.models import Connection, FarmMemory, Message
 from aiffel.db.session import farm_session, global_session
-from aiffel.extensions import UsageEvent
+from aiffel.extensions import ToolCallEvent, TurnEvent, UsageEvent
 from aiffel.farm_context import FarmContextService, FarmRef
 from aiffel.orchestrator.agent import (
     PHOTO_FAILED,
@@ -480,3 +480,68 @@ async def test_photo_too_large_or_unavailable(
             app_sessions, farms, provider, plantnet=FakePlantNet(), fetch_photo=fetch
         ).run_turn(caller, farm, _photo("quoi ?"))
         assert reply.text == expected and not provider.calls
+
+
+async def test_turn_and_tool_call_hooks_see_the_whole_turn(
+    app_sessions: Sessions, paired: tuple[PairingResult, FakeEkylibre, FarmContextService]
+) -> None:
+    """Crochets des extensions (journal de la démo) : chaque appel d'outil, puis le tour."""
+    result, _fake, farms = paired
+    provider = ScriptedProvider(
+        tool_turn(("ekylibre_parcelles", {"query": "grands"}), ("outil_inconnu", {})),
+        final("Grands Champs."),
+    )
+    calls: list[ToolCallEvent] = []
+    turns: list[TurnEvent] = []
+
+    async def on_tool_call(event: ToolCallEvent) -> None:
+        calls.append(event)
+
+    async def on_turn(event: TurnEvent) -> None:
+        turns.append(event)
+
+    async def context_lines(_farm_id: uuid.UUID) -> list[str]:
+        return ["- Fourmy : connecté"]
+
+    orchestrator = _orchestrator(
+        app_sessions, farms, provider, on_turn=on_turn, context_lines=context_lines
+    )
+    orchestrator.gateway = ToolGateway(phase1_tools(), on_tool_call=on_tool_call)
+    caller, farm = _farm(result)
+    await orchestrator.run_turn(caller, farm, _msg("Mes parcelles ?"))
+
+    assert sorted((c.seq, c.name, c.status) for c in calls) == [
+        (0, "ekylibre_parcelles", "ok"),
+        (1, "outil_inconnu", "denied"),
+    ]
+    assert calls[0].arguments in ({"query": "grands"}, {})
+    [turn] = turns
+    assert {c.turn_id for c in calls} == {turn.turn_id}
+    assert (turn.question, turn.answer, turn.outcome, turn.tool_calls) == (
+        "Mes parcelles ?",
+        "Grands Champs.",
+        "ok",
+        2,
+    )
+    assert turn.channel == "telegram" and turn.user_id == result.user_id
+    assert turn.tokens_in == 100 + 50 + 200 and turn.tokens_out == 50
+    assert (turn.cache_read_tokens, turn.cache_write_tokens) == (50, 0)
+    assert provider.calls[0]["system"].volatile.endswith("- Fourmy : connecté")
+
+
+async def test_a_failing_turn_hook_does_not_break_the_answer(
+    app_sessions: Sessions, paired: tuple[PairingResult, FakeEkylibre, FarmContextService]
+) -> None:
+    from aiffel.extensions import Extension, on_turn
+
+    result, _fake, farms = paired
+
+    async def broken(_event: TurnEvent) -> None:
+        raise RuntimeError("journal en panne")
+
+    hook = on_turn([Extension(name="demo", on_turn=broken)])
+    caller, farm = _farm(result)
+    [reply] = await _orchestrator(
+        app_sessions, farms, ScriptedProvider(final("Bonjour.")), on_turn=hook
+    ).run_turn(caller, farm, _msg("Salut"))
+    assert reply.text == "Bonjour."

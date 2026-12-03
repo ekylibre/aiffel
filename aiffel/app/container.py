@@ -10,7 +10,7 @@ from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from aiffel.actions.service import ActionService
-from aiffel.channels.base import OutboundMessage
+from aiffel.channels.base import InboundMessage, OutboundMessage
 from aiffel.channels.dispatcher import Dispatcher
 from aiffel.channels.handlers import Handlers, placeholder_assistant
 from aiffel.channels.identity import IdentityService
@@ -24,10 +24,14 @@ from aiffel.extensions import (
     CoreServices,
     Extension,
     Notify,
+    context_lines,
     credit_policy,
     load_extensions,
     on_farm_created,
+    on_tool_call,
+    on_turn,
     on_usage,
+    runtime_overlays,
 )
 from aiffel.farm_context import FarmContextService
 from aiffel.farm_llm import FarmLLMService
@@ -200,9 +204,21 @@ def build_services(settings: Settings | None = None) -> Services:
         sessions, keyring, http, timedelta(minutes=settings.pairing_code_ttl_minutes)
     )
     # Extensions installées (paiement…) : elles complètent l'assemblage ci-dessous.
+    # Le répartiteur n'existe qu'une fois tout assemblé : les extensions l'appellent par ce relais.
+    relay: list[Services] = []
+
+    async def dispatch(message: InboundMessage) -> list[OutboundMessage]:
+        return await relay[0].dispatcher().handle(message)
+
     extensions = load_extensions(
         CoreServices(
-            settings, sessions, keyring, pairing, farms, _notifier(sessions, identities, telegram)
+            settings,
+            sessions,
+            keyring,
+            pairing,
+            farms,
+            _notifier(sessions, identities, telegram),
+            dispatch,
         )
     )
     pairing.on_farm_created = on_farm_created(extensions)
@@ -219,14 +235,19 @@ def build_services(settings: Settings | None = None) -> Services:
         sessions,
         farms,
         make_provider(settings),
-        ToolGateway([*phase1_tools(), *propose_tools(), *(t for e in extensions for t in e.tools)]),
-        AgentRuntime.load(),
+        ToolGateway(
+            [*phase1_tools(), *propose_tools(), *(t for e in extensions for t in e.tools)],
+            on_tool_call=on_tool_call(extensions),
+        ),
+        AgentRuntime.load(overlays=runtime_overlays(extensions)),
         lexicon=lexicon,
         max_iterations=settings.agent_max_iterations,
         model_label=f"{settings.llm_provider}:{settings.llm_model}",
         actions=actions,
         llm=llm,
         on_usage=on_usage(extensions),
+        on_turn=on_turn(extensions),
+        context_lines=context_lines(extensions),
         memory=memory,
         plantnet=(
             PlantNetClient(
@@ -257,7 +278,7 @@ def build_services(settings: Settings | None = None) -> Services:
         if settings.stt_enabled
         else None
     )
-    return Services(
+    services = Services(
         settings=settings,
         engine=engine,
         sessions=sessions,
@@ -276,6 +297,8 @@ def build_services(settings: Settings | None = None) -> Services:
         memory=memory,
         lyvre=lyvre,
     )
+    relay.append(services)
+    return services
 
 
 def is_fully_configured(settings: Settings) -> bool:

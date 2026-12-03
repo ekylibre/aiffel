@@ -67,6 +67,8 @@ class Proposal:
     id: uuid.UUID
     digest: str
     summary: str
+    # Logiciel où la validation écrira (texte du bouton de validation).
+    target: str = "Ekylibre"
 
 
 @dataclass(frozen=True)
