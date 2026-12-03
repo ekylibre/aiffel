@@ -60,7 +60,7 @@ Ce qu'elle ajoute (lots W3.2 à W3.8) :
   accord du visiteur, démonstration publique) et savoir-faire réécrits pour les outils Fourmy et
   Lyvre (`consulter-donnees`, `enregistrer-intervention`, `consulter-compta`,
   `diagnostiquer-photo`, `rechercher-produit-phyto`, nouveau `verifier-conformite`) ;
-- vingt questions types (`golden.yaml`) : `python -m aiffel_demo golden --out duke.md` les pose
+- vingt et une questions types (`golden.yaml`) : `python -m aiffel_demo golden --out duke.md` les pose
   à l'instance comme des visiteurs web et écrit un rapport (outils appelés, réponse, coût, durée).
   Ce sont de vrais tours : quelques centimes sur Haiku 5.5, comptés dans le budget du jour, et
   visibles dans le fil public jusqu'à la remise à zéro.

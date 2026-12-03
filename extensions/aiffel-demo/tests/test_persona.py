@@ -47,7 +47,7 @@ def test_demo_content_only_names_tools_that_exist() -> None:
 
 def test_golden_questions_are_well_formed() -> None:
     cases = load_cases()
-    assert len(cases) == 20 and len({c.id for c in cases}) == 20
+    assert len(cases) == 21 and len({c.id for c in cases}) == 21
     names = _tool_names() | {"lexicon_search_phytosanitary_products"}
     for case in cases:
         assert set(case.any) | set(case.forbid) <= names, case.id

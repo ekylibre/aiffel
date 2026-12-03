@@ -1,4 +1,4 @@
-# Vingt questions types posées à Duke (lot W3.8) : `python -m aiffel_demo golden`.
+# Vingt et une questions types posées à Duke (lot W3.8) : `python -m aiffel_demo golden`.
 # any : au moins un de ces outils est appelé ; forbid : aucun de ceux-là ; none : aucun outil de
 # données (le chargement d'un savoir-faire et les calculs ne comptent pas).
 - id: presentation
@@ -50,6 +50,10 @@
 - id: depenses-engrais
   text: Combien a-t-on dépensé en engrais cette année ?
   any: [lyvre_get_balances, lyvre_list_purchases, lyvre_search_entries]
+- id: ca-ble-parcelles
+  # US-3 de la démo unifiée : ventes de Lyvre et parcelles de Fourmy, chiffres à recouper (bin/recette.py).
+  text: Quel chiffre d'affaires sur le blé cette campagne, et sur quelles parcelles l'a-t-on récolté ?
+  any: [lyvre_search_entries, lyvre_get_balances, lyvre_list_sales]
 - id: tresorerie
   text: Quelle est la trésorerie de la ferme aujourd'hui ?
   any: [lyvre_get_bank_accounts]

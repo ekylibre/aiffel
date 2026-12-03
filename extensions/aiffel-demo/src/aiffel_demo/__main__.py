@@ -6,7 +6,7 @@
     uv run python -m aiffel_demo export --day 2026-12-02     # export S3 d'un jour (refait avec --force)
     uv run python -m aiffel_demo to-eval --day 2026-12-02 > candidats.yaml
     uv run python -m aiffel_demo to-eval --file 02.jsonl.gz  # depuis un export téléchargé
-    uv run python -m aiffel_demo golden --out duke.md        # 20 questions types (vrais tours)
+    uv run python -m aiffel_demo golden --out duke.md        # 21 questions types (vrais tours)
 
 Base et clé maître : celles de l'application (AIFFEL_DATABASE_URL, AIFFEL_MASTER_KEY) ; clés de
 Fourmy et de Lyvre : FOURMY_DEMO_API_KEY, LYVRE_DEMO_SERVICE_KEY ; stockage : AIFFEL_S3_*.
