@@ -78,6 +78,9 @@ class UsageEvent:
     tokens_out: int = 0
     cost_usd: float = 0.0
     stt_seconds: int = 0
+    # Part de ``tokens_in`` lue ou écrite dans le cache de prompt (prix différents).
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
     # Vrai si la clé de la plateforme a servi (et non celle de la ferme).
     platform: bool = False
 
@@ -124,6 +127,9 @@ class TurnEvent:
     tokens_out: int = 0
     latency_ms: int = 0
     tool_calls: int = 0
+    # Part de ``tokens_in`` lue ou écrite dans le cache de prompt.
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
 
 
 # Hors de toute session : l'extension ouvre les siennes. Une erreur est journalisée, pas propagée.

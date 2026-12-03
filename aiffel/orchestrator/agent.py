@@ -164,6 +164,8 @@ class Orchestrator:
                     tokens_out=used.output_tokens,
                     latency_ms=int((time.monotonic() - started) * 1000),
                     tool_calls=tool_calls,
+                    cache_read_tokens=used.cache_read_tokens,
+                    cache_write_tokens=used.cache_write_tokens,
                 )
             )
 
@@ -498,6 +500,8 @@ class Orchestrator:
                         tokens_out=usage.output_tokens,
                         cost_usd=usage.cost_usd,
                         platform=platform,
+                        cache_read_tokens=usage.cache_read_tokens,
+                        cache_write_tokens=usage.cache_write_tokens,
                     ),
                 )
         log.info(

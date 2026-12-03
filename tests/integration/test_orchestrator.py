@@ -525,6 +525,7 @@ async def test_turn_and_tool_call_hooks_see_the_whole_turn(
     )
     assert turn.channel == "telegram" and turn.user_id == result.user_id
     assert turn.tokens_in == 100 + 50 + 200 and turn.tokens_out == 50
+    assert (turn.cache_read_tokens, turn.cache_write_tokens) == (50, 0)
     assert provider.calls[0]["system"].volatile.endswith("- Fourmy : connecté")
 
 
