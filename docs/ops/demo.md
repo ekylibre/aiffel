@@ -69,8 +69,10 @@ compose -p <appName> --env-file docker/.env -f docker/compose.demo.yml up -d --b
    - Telegram : `/start` à `@duke_demo_farm_bot`, avertissement, puis « Sur quelles parcelles
      y a-t-il du blé cette campagne ? » (US-3, partie Fourmy) ;
    - web : `https://demo.aiffel.org/demo`, même question ; elle apparaît dans le fil public ;
-   - questions types, dans le conteneur `app` (vrais tours, quelques centimes) :
-     `python -m aiffel_demo golden --out /tmp/duke.md`, puis relire le rapport ;
+   - questions types, dans le conteneur `app` (21 vrais tours, environ 0,03 € avec Haiku) :
+     `python -m aiffel_demo golden --out /tmp/duke.md`, puis relire le rapport. Attendu : 21/21 avec
+     les bons outils ; pour `ca-ble-parcelles` (US-3), le chiffre d'affaires du blé et ses parcelles,
+     les mêmes que `bin/recette.py` de demo-data. Essai local du 03/12/2026 : 21/21, 0,03 €, 2 min ;
    - export S3 du jour, le lendemain : `python -m aiffel_demo export --day AAAA-MM-JJ`, puis
      vérifier l'objet `conversations/AAAA/MM/JJ.jsonl.gz` dans le bucket `demo`.
 
