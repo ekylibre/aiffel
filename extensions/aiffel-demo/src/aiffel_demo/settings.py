@@ -9,7 +9,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class DemoSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=None, extra="ignore")
+    # Variable vide (compose : ${VAR:-}) = absente : la valeur par défaut s'applique.
+    model_config = SettingsConfigDict(env_file=None, extra="ignore", env_ignore_empty=True)
 
     # Instance de démonstration : sans ce drapeau, l'extension ne fait rien.
     aiffel_demo: bool = False

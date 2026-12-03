@@ -12,10 +12,13 @@ COPY aiffel ./aiffel
 COPY runtime ./runtime
 RUN uv sync --frozen --no-dev --extra stt
 # Extensions : paquets Python qui se déclarent par l'entry point « aiffel.extensions ».
-# 1. Celles présentes dans extensions/ (développement local) ; absentes : rien à installer.
+# 1. Celles du dossier extensions/ que nomme AIFFEL_LOCAL_EXTENSIONS (noms de dossiers séparés par
+#    des espaces, « aiffel-demo » pour l'instance de démo) ; vide : aucune. Une extension installée
+#    lance ses migrations au déploiement : l'image de production n'embarque que ce qu'elle nomme.
 COPY extensions ./extensions
-RUN for ext in extensions/*/; do \
-      if [ -f "${ext}pyproject.toml" ]; then uv pip install --python .venv/bin/python "$ext"; fi; \
+ARG AIFFEL_LOCAL_EXTENSIONS=""
+RUN for name in $AIFFEL_LOCAL_EXTENSIONS; do \
+      uv pip install --python .venv/bin/python "extensions/$name" || exit 1; \
     done
 # 2. Celles tirées d'un dépôt git, éventuellement privé : AIFFEL_EXTENSIONS liste des URL pip
 #    séparées par des espaces. Image d'Aiffel en ligne :

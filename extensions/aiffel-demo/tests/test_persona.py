@@ -61,3 +61,13 @@ def test_judge() -> None:
     quiet = Case("y", "?", none=True)
     assert judge(quiet, ["load_skill", "calc_somme"])[0]
     assert not judge(quiet, ["fourmy_parcelles"])[0]
+
+
+def test_empty_variables_mean_unset(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from aiffel_demo.settings import DemoSettings
+
+    for name in ("LYVRE_DEMO_SERVICE_KEY", "AIFFEL_S3_ENDPOINT", "AIFFEL_DEMO_CONTACT"):
+        monkeypatch.setenv(name, "")
+    settings = DemoSettings()
+    assert settings.lyvre_demo_service_key is None and settings.aiffel_s3_endpoint is None
+    assert settings.aiffel_demo_contact == "https://ekylibre.com"

@@ -1,0 +1,143 @@
+# Stack Dokploy de la démo publique d'Aiffel (Duke, ferme fictive GAEC JOULIN) : demo.aiffel.org.
+#
+# Même image que la production, avec l'extension locale ``aiffel-demo`` ; base à part, jamais
+# partagée avec app.aiffel.org. Procédure : docs/ops/demo.md.
+#
+# Services : db (Postgres épinglé), migrate (cœur puis tables demo_*), app (webhook Telegram du bot
+# Duke, page /demo, routes /demo/reload et /demo/status), worker (file Telegram, export S3 horaire
+# du journal).
+#
+# Réseau : app et worker rejoignent ``dokploy-network`` pour joindre demo.fourmy.org (et plus tard
+# demo.lyvre.org) par les alias de lan-relay sur le même serveur.
+
+name: aiffel-demo
+
+x-app-image: &app-image
+  image: ${AIFFEL_IMAGE:-aiffel-demo:local}
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile
+    args:
+      AIFFEL_LOCAL_EXTENSIONS: aiffel-demo
+
+x-app-env: &app-env
+  AIFFEL_ENV: production
+  AIFFEL_LOG_LEVEL: ${AIFFEL_LOG_LEVEL:-INFO}
+  AIFFEL_PUBLIC_BASE_URL: ${AIFFEL_PUBLIC_BASE_URL:-https://demo.aiffel.org}
+  AIFFEL_DATABASE_URL: postgresql+psycopg://aiffel_app:${AIFFEL_APP_PASSWORD:?requise}@db:5432/aiffel
+  AIFFEL_MASTER_KEY: ${AIFFEL_MASTER_KEY:?requise}
+  AIFFEL_HASH_SALT: ${AIFFEL_HASH_SALT:?requise}
+  AIFFEL_TELEGRAM_BOT_TOKEN: ${AIFFEL_TELEGRAM_BOT_TOKEN:?requise (bot Duke)}
+  AIFFEL_TELEGRAM_WEBHOOK_SECRET: ${AIFFEL_TELEGRAM_WEBHOOK_SECRET:?requise}
+  AIFFEL_ANTHROPIC_API_KEY: ${AIFFEL_ANTHROPIC_API_KEY:?requise (clé d'IA de la démo)}
+  AIFFEL_LLM_PROVIDER: anthropic
+  # Modèle de secours ; celui de la ferme de démo est AIFFEL_DEMO_MODEL.
+  AIFFEL_LLM_MODEL: ${AIFFEL_LLM_MODEL:-claude-haiku-5-5}
+  AIFFEL_LLM_EFFORT: ${AIFFEL_LLM_EFFORT:-medium}
+  AIFFEL_PLANTNET_API_KEY: ${AIFFEL_PLANTNET_API_KEY:-}
+  # Transcription des vocaux sur le serveur (modèle Whisper téléchargé au premier vocal).
+  AIFFEL_STT_ENABLED: ${AIFFEL_STT_ENABLED:-false}
+  # Démo
+  AIFFEL_DEMO: "1"
+  AIFFEL_DEMO_ADMIN_TOKEN: ${AIFFEL_DEMO_ADMIN_TOKEN:?requise (≥ 32 caractères)}
+  AIFFEL_DEMO_MODEL: ${AIFFEL_DEMO_MODEL:-haiku}
+  AIFFEL_DEMO_DAILY_EUR: ${AIFFEL_DEMO_DAILY_EUR:-1.0}
+  AIFFEL_DEMO_CONTACT: ${AIFFEL_DEMO_CONTACT:-https://ekylibre.com}
+  AIFFEL_DEMO_CACHE_DIR: /cache
+  DEMO_DATA_REPO: ${DEMO_DATA_REPO:-ekylibre/demo-data}
+  DEMO_FOURMY_URL: ${DEMO_FOURMY_URL:-https://demo.fourmy.org}
+  FOURMY_DEMO_API_KEY: ${FOURMY_DEMO_API_KEY:?requise}
+  # Lyvre (lot W4) : vides, Duke n'a pas d'outils Lyvre.
+  DEMO_LYVRE_URL: ${DEMO_LYVRE_URL:-}
+  LYVRE_DEMO_SERVICE_KEY: ${LYVRE_DEMO_SERVICE_KEY:-}
+  # Export quotidien du journal ; vides : pas d'export.
+  AIFFEL_S3_ENDPOINT: ${AIFFEL_S3_ENDPOINT:-}
+  AIFFEL_S3_BUCKET: ${AIFFEL_S3_BUCKET:-demo}
+  AIFFEL_S3_PREFIX: ${AIFFEL_S3_PREFIX:-conversations/}
+  AIFFEL_S3_REGION: ${AIFFEL_S3_REGION:-us-east-1}
+  AIFFEL_S3_ACCESS_KEY: ${AIFFEL_S3_ACCESS_KEY:-}
+  AIFFEL_S3_SECRET_KEY: ${AIFFEL_S3_SECRET_KEY:-}
+
+services:
+  db:
+    image: postgres:16.8-alpine
+    environment:
+      POSTGRES_DB: aiffel
+      POSTGRES_USER: aiffel
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?requise}
+    volumes:
+      - aiffel-demo-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aiffel -d aiffel"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    networks:
+      - aiffel-internal
+
+  migrate:
+    <<: *app-image
+    command: ["python", "-m", "aiffel.db.deploy"]
+    environment:
+      AIFFEL_MIGRATION_DATABASE_URL: postgresql+psycopg://aiffel:${POSTGRES_PASSWORD}@db:5432/aiffel
+      AIFFEL_APP_PASSWORD: ${AIFFEL_APP_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      - aiffel-internal
+
+  app:
+    <<: *app-image
+    environment:
+      <<: *app-env
+    volumes:
+      - aiffel-demo-cache:/cache
+    expose:
+      - "8000"
+    healthcheck:
+      test:
+        ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    networks:
+      - aiffel-internal
+      - dokploy-network
+
+  worker:
+    <<: *app-image
+    command: ["python", "-m", "aiffel.worker"]
+    environment:
+      <<: *app-env
+    volumes:
+      - aiffel-demo-cache:/cache
+    healthcheck:
+      disable: true
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    networks:
+      - aiffel-internal
+      - dokploy-network
+
+volumes:
+  aiffel-demo-db-data:
+  aiffel-demo-cache:
+
+networks:
+  aiffel-internal:
+    driver: bridge
+  dokploy-network:
+    external: true
