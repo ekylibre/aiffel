@@ -1,0 +1,337 @@
+{
+ "activites": {
+  "description": "Activités de la ferme (productions) avec leur culture, leur famille et leur surface de l'année. Module : Activités et assolement.",
+  "input_schema": {
+   "properties": {},
+   "type": "object"
+  },
+  "read_only": true
+ },
+ "assolement": {
+  "description": "Assolement d'une campagne : surface et parcelles de chaque activité. Module : Activités et assolement.",
+  "input_schema": {
+   "properties": {
+    "campagne": {
+     "description": "Campagne (année de récolte), par défaut l'année en cours.",
+     "maximum": 2100,
+     "minimum": 2000,
+     "type": "integer"
+    }
+   },
+   "type": "object"
+  },
+  "read_only": true
+ },
+ "controles_certification": {
+  "description": "Résultat du contrôle de certification d'une campagne (HVE niveau 3 ou agriculture biologique) : verdict, points par section, écarts. Module : Certifications.",
+  "input_schema": {
+   "properties": {
+    "campagne": {
+     "description": "Campagne (année de récolte), par défaut l'année en cours.",
+     "maximum": 2100,
+     "minimum": 2000,
+     "type": "integer"
+    },
+    "type": {
+     "description": "Certification contrôlée.",
+     "enum": [
+      "hve",
+      "ab"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "type": "object"
+  },
+  "read_only": true
+ },
+ "detail_intervention": {
+  "description": "Détail d'une intervention : dates, parcelles et surfaces, intrants et doses, récoltes, matériels, cibles, notes. Module : Interventions.",
+  "input_schema": {
+   "properties": {
+    "id": {
+     "description": "Identifiant de l'intervention (donné par interventions_periode).",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+     "type": "string"
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "type": "object"
+  },
+  "read_only": true
+ },
+ "etat_propositions": {
+  "description": "Propositions déposées avec cet accès et leur suite : en attente, acceptée (avec ou sans correction), refusée ou expirée (90 jours sans suite). Module : Interventions.",
+  "input_schema": {
+   "properties": {
+    "curseur": {
+     "description": "Curseur de la page suivante, donné par la réponse précédente.",
+     "type": "string"
+    },
+    "etat": {
+     "description": "Filtre : pending (en attente), accepted, rejected, expired.",
+     "enum": [
+      "pending",
+      "accepted",
+      "rejected",
+      "expired"
+     ],
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "read_only": true
+ },
+ "fermes": {
+  "description": "Fermes accessibles avec cette connexion, et ce que chacune ouvre (modules, activités).",
+  "input_schema": {
+   "properties": {},
+   "type": "object"
+  },
+  "read_only": true
+ },
+ "fiche_parcelle": {
+  "description": "Fiche d'une parcelle : surface, îlot PAC, productions par campagne, points d'eau proches. Module : Parcellaire.",
+  "input_schema": {
+   "properties": {
+    "parcelle": {
+     "description": "Nom ou identifiant de la parcelle.",
+     "type": "string"
+    }
+   },
+   "required": [
+    "parcelle"
+   ],
+   "type": "object"
+  },
+  "read_only": true
+ },
+ "interventions_periode": {
+  "description": "Interventions réalisées sur une période (30 derniers jours par défaut, 366 jours au plus), filtrables par parcelle, activité et type d'intervention. Module : Interventions.",
+  "input_schema": {
+   "properties": {
+    "activite": {
+     "description": "Nom d'activité (ex. « Blé »).",
+     "type": "string"
+    },
+    "au": {
+     "description": "Fin incluse (AAAA-MM-JJ).",
+     "type": "string"
+    },
+    "curseur": {
+     "description": "Curseur de la page suivante, donné par la réponse précédente.",
+     "type": "string"
+    },
+    "du": {
+     "description": "Début (AAAA-MM-JJ).",
+     "type": "string"
+    },
+    "parcelle": {
+     "description": "Nom ou identifiant de parcelle.",
+     "type": "string"
+    },
+    "statut": {
+     "description": "Par défaut : réalisées.",
+     "enum": [
+      "realisee",
+      "prevue",
+      "annulee",
+      "toutes"
+     ],
+     "type": "string"
+    },
+    "type": {
+     "description": "Type d'intervention (ex. « Semis », « Traitement »).",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "read_only": true
+ },
+ "interventions_prevues": {
+  "description": "Interventions prévues à venir (60 prochains jours par défaut). Module : Interventions.",
+  "input_schema": {
+   "properties": {
+    "au": {
+     "description": "Fin incluse (AAAA-MM-JJ).",
+     "type": "string"
+    },
+    "curseur": {
+     "description": "Curseur de la page suivante, donné par la réponse précédente.",
+     "type": "string"
+    },
+    "du": {
+     "description": "Début (AAAA-MM-JJ).",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "read_only": true
+ },
+ "materiels": {
+  "description": "Matériels de la ferme : type, état, marque et modèle, compteur, prochain entretien. Module : Matériels.",
+  "input_schema": {
+   "properties": {
+    "curseur": {
+     "description": "Curseur de la page suivante, donné par la réponse précédente.",
+     "type": "string"
+    },
+    "recherche": {
+     "description": "Texte cherché dans le nom, la marque ou le modèle.",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "read_only": true
+ },
+ "parcelles": {
+  "description": "Liste les parcelles de la ferme avec leur surface, leur îlot PAC et leurs activités ; recherche par nom, îlot ou culture. Module : Parcellaire.",
+  "input_schema": {
+   "properties": {
+    "curseur": {
+     "description": "Curseur de la page suivante, donné par la réponse précédente.",
+     "type": "string"
+    },
+    "recherche": {
+     "description": "Texte cherché dans le nom, l'îlot ou l'activité.",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "read_only": true
+ },
+ "proposer_intervention": {
+  "description": "Propose une intervention (traitement, semis, apport, travail du sol…) à la ferme. Elle est contrôlée tout de suite (phytosanitaire, ZNT, nitrates, HVE et AB) mais n'est PAS enregistrée : le responsable de la ferme l'accepte, la corrige ou la refuse dans Fourmy. Donnez le type (son libellé, « Pulvérisation », « Semis »…), les parcelles, la date et, s'il y en a, les produits avec leur dose. Relisez la proposition avec l'utilisateur avant de l'envoyer. Module : Interventions.",
+  "input_schema": {
+   "properties": {
+    "debut": {
+     "description": "Début, heure de Paris : AAAA-MM-JJ ou AAAA-MM-JJTHH:MM (8 h par défaut).",
+     "type": "string"
+    },
+    "fin": {
+     "description": "Fin, même format ; une heure après le début par défaut.",
+     "type": "string"
+    },
+    "intrants": {
+     "items": {
+      "properties": {
+       "par": {
+        "description": "hectare (dose, par défaut) ou total.",
+        "enum": [
+         "hectare",
+         "total"
+        ],
+        "type": "string"
+       },
+       "produit": {
+        "description": "Produit, semence ou engrais de la ferme : nom ou identifiant.",
+        "type": "string"
+       },
+       "quantite": {
+        "description": "Dose ou quantité.",
+        "exclusiveMinimum": 0,
+        "type": "number"
+       },
+       "unite": {
+        "description": "Unité, si elle diffère de celle du produit (« l », « kg »).",
+        "type": "string"
+       }
+      },
+      "required": [
+       "produit",
+       "quantite"
+      ],
+      "type": "object"
+     },
+     "maxItems": 30,
+     "type": "array"
+    },
+    "message": {
+     "description": "Mot pour le responsable (« dicté au bord du champ le 27/11 »).",
+     "maxLength": 2000,
+     "type": "string"
+    },
+    "notes": {
+     "description": "Observations reprises sur l'intervention.",
+     "maxLength": 2000,
+     "type": "string"
+    },
+    "parcelles": {
+     "description": "Parcelles visées : noms ou identifiants.",
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 100,
+     "minItems": 1,
+     "type": "array"
+    },
+    "realisee": {
+     "description": "true : déjà faite ; false : à prévoir. Par défaut, faite si le début est passé.",
+     "type": "boolean"
+    },
+    "type": {
+     "description": "Type d'intervention : son code ou son libellé (« Pulvérisation », « Semis »…).",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "parcelles",
+    "debut"
+   ],
+   "type": "object"
+  },
+  "read_only": false
+ },
+ "registre_phyto": {
+  "description": "Registre phytosanitaire d'une campagne : date, parcelle, culture, produit, numéro AMM, dose. Module : Phytosanitaire et registres.",
+  "input_schema": {
+   "properties": {
+    "campagne": {
+     "description": "Campagne (année de récolte), par défaut l'année en cours.",
+     "maximum": 2100,
+     "minimum": 2000,
+     "type": "integer"
+    },
+    "curseur": {
+     "description": "Curseur de la page suivante, donné par la réponse précédente.",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "read_only": true
+ },
+ "stock": {
+  "description": "État du stock par article (intrants, semences, récoltes) : quantité et unité ; recherche par nom ou famille d'article. Module : Stocks et semences.",
+  "input_schema": {
+   "properties": {
+    "curseur": {
+     "description": "Curseur de la page suivante, donné par la réponse précédente.",
+     "type": "string"
+    },
+    "famille": {
+     "description": "Famille d'article (ex. fertilizer, phyto, seed).",
+     "type": "string"
+    },
+    "recherche": {
+     "description": "Texte cherché dans le nom de l'article.",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "read_only": true
+ }
+}
