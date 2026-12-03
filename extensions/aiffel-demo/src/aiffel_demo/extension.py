@@ -3,18 +3,23 @@
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
+
+from typing import Any
 
 import httpx
 import structlog
 
 from aiffel.connectors.lyvre.client import LyvreClient
-from aiffel.extensions import CoreServices, Extension
+from aiffel.extensions import CoreServices, Extension, Periodic
 from aiffel.vault import SecretValue
+from aiffel_demo.export import Exporter
 from aiffel_demo.fourmy import FourmyMcp, fourmy_tools
 from aiffel_demo.journal import DemoState, Journal
 from aiffel_demo.load import Caller
 from aiffel_demo.lyvre import lyvre_demo_tools
 from aiffel_demo.routes import admin_router
+from aiffel_demo.s3 import S3Client
 from aiffel_demo.service import DemoService
 from aiffel_demo.settings import DemoSettings
 from aiffel_demo.visitors import Visitors
@@ -44,6 +49,23 @@ def sources(settings: DemoSettings, http: httpx.AsyncClient) -> tuple[Caller, Ca
     return fourmy.call, lyvre
 
 
+def exporter(settings: DemoSettings, sessions: Any, http: httpx.AsyncClient) -> Exporter | None:
+    """Export du journal vers S3, si le stockage est configuré."""
+    access, secret = settings.aiffel_s3_access_key, settings.aiffel_s3_secret_key
+    if not settings.aiffel_s3_endpoint or access is None or secret is None:
+        log.warning("demo.s3_missing")
+        return None
+    s3 = S3Client(
+        http,
+        settings.aiffel_s3_endpoint,
+        settings.aiffel_s3_bucket,
+        access.get_secret_value(),
+        secret.get_secret_value(),
+        settings.aiffel_s3_region,
+    )
+    return Exporter(sessions, s3, settings.aiffel_s3_prefix)
+
+
 def build(core: CoreServices, settings: DemoSettings | None = None) -> Extension | None:
     settings = settings or DemoSettings()
     if not settings.aiffel_demo:
@@ -61,6 +83,9 @@ def build(core: CoreServices, settings: DemoSettings | None = None) -> Extension
         if farm_id != await state.farm_id():
             return []
         return [FOURMY_LINE, *([LYVRE_LINE] if lyvre else []), DEMO_LINE]
+
+    export = exporter(settings, core.sessions, http)
+    periodic = [Periodic("demo_export", timedelta(hours=1), export.tick)] if export else []
 
     tools = fourmy_tools(fourmy, state.farm_id)
     if lyvre is not None:
@@ -82,5 +107,6 @@ def build(core: CoreServices, settings: DemoSettings | None = None) -> Extension
         on_tool_call=journal.on_tool_call,
         on_turn=journal.on_turn,
         context_lines=context_lines,
+        periodic=periodic,
         aclose=http.aclose,
     )

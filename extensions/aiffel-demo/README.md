@@ -14,11 +14,12 @@ instance de démo.
 | `AIFFEL_DEMO_ADMIN_TOKEN` | jeton de `POST /demo/reload` et `GET /demo/status` (32 caractères au moins) |
 | `AIFFEL_DEMO_CONTACT` | contact affiché dans l'avertissement aux visiteurs (facultatif) |
 | `AIFFEL_DEMO_WEB_HOURLY` | questions par heure et par visiteur du chat web (défaut 30) |
+| `AIFFEL_S3_ENDPOINT`, `AIFFEL_S3_BUCKET` (`demo`), `AIFFEL_S3_PREFIX` (`conversations/`), `AIFFEL_S3_REGION`, `AIFFEL_S3_ACCESS_KEY`, `AIFFEL_S3_SECRET_KEY` | export quotidien du journal (stockage compatible S3, adressage par chemin) ; sans eux, pas d'export ni de purge |
 | `DEMO_DATA_REPO`, `AIFFEL_DEMO_CACHE_DIR` | dépôt du jeu (défaut `ekylibre/demo-data`) et cache des archives |
 
 Les visiteurs sont pseudonymisés dans le journal par un HMAC dont la clé est `AIFFEL_HASH_SALT`.
 
-Ce qu'elle ajoute (lots W3.2 à W3.5) :
+Ce qu'elle ajoute (lots W3.2 à W3.6) :
 
 - outils `fourmy_<nom>` (MCP de Fourmy, schémas figés dans `fourmy_tools.json`, régénérés par
   `python -m aiffel_demo.sync_tools`), pour la ferme de démo seulement ; `fourmy_proposer_intervention`
@@ -39,7 +40,13 @@ Ce qu'elle ajoute (lots W3.2 à W3.5) :
   supprimés à chaque rechargement ;
 - chat web `/demo` (page, `POST /demo/api/start`, `POST /demo/api/messages`, `GET /demo/api/feed`
   pour le fil public des 50 derniers échanges, rafraîchi toutes les 15 s) : cookie signé, en-tête
-  `X-Demo` exigé, une question à la fois, quota horaire, 4 tours web simultanés au plus.
+  `X-Demo` exigé, une question à la fois, quota horaire, 4 tours web simultanés au plus ;
+- export du journal (tâche horaire du worker) : la veille (heure de Paris) vers
+  `<bucket>/<préfixe>AAAA/MM/JJ.jsonl.gz`, une fois (`demo_exports`), puis purge des tours de plus
+  de 30 jours déjà exportés. Commandes : `python -m aiffel_demo export --day J [--force]`,
+  `python -m aiffel_demo to-eval --day J` (ou `--file`) : candidats au format du corpus de
+  `tests/eval`, à annoter avant d'entrer dans le banc. L'effacement après 365 jours se fait sur le
+  stockage (`rclone delete --min-age 365d`, QuObjects ne gardant pas la règle de cycle de vie).
 
 Développement :
 

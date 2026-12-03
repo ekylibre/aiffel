@@ -27,5 +27,13 @@ class DemoSettings(BaseSettings):
     aiffel_demo_contact: str | None = None
     # Chat web : messages par visiteur et par heure.
     aiffel_demo_web_hourly: int = 30
+    # Export quotidien du journal (stockage compatible S3, adressage par chemin). Sans adresse ni
+    # clés : pas d'export (et donc pas de purge des tours en base).
+    aiffel_s3_endpoint: str | None = None
+    aiffel_s3_bucket: str = "demo"
+    aiffel_s3_prefix: str = "conversations/"
+    aiffel_s3_region: str = "us-east-1"
+    aiffel_s3_access_key: SecretStr | None = None
+    aiffel_s3_secret_key: SecretStr | None = None
     # Jeton de POST /demo/reload et GET /demo/status (32 caractères au moins, sinon routes fermées).
     aiffel_demo_admin_token: SecretStr | None = None
