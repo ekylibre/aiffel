@@ -43,7 +43,7 @@ x-app-env: &app-env
   AIFFEL_DEMO_MODEL: ${AIFFEL_DEMO_MODEL:-haiku}
   AIFFEL_DEMO_DAILY_EUR: ${AIFFEL_DEMO_DAILY_EUR:-1.0}
   AIFFEL_DEMO_CONTACT: ${AIFFEL_DEMO_CONTACT:-https://ekylibre.com}
-  AIFFEL_DEMO_CACHE_DIR: /cache
+  AIFFEL_DEMO_CACHE_DIR: /var/cache/aiffel
   DEMO_DATA_REPO: ${DEMO_DATA_REPO:-ekylibre/demo-data}
   DEMO_FOURMY_URL: ${DEMO_FOURMY_URL:-https://demo.fourmy.org}
   FOURMY_DEMO_API_KEY: ${FOURMY_DEMO_API_KEY:?requise}
@@ -94,7 +94,7 @@ services:
     environment:
       <<: *app-env
     volumes:
-      - aiffel-demo-cache:/cache
+      - aiffel-demo-cache:/var/cache/aiffel
     expose:
       - "8000"
     healthcheck:
@@ -119,7 +119,7 @@ services:
     environment:
       <<: *app-env
     volumes:
-      - aiffel-demo-cache:/cache
+      - aiffel-demo-cache:/var/cache/aiffel
     healthcheck:
       disable: true
     depends_on:

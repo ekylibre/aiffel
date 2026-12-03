@@ -37,7 +37,10 @@ RUN --mount=type=secret,id=github_token \
     fi
 
 FROM python:3.12-slim
-RUN useradd --system --uid 10001 --home /app aiffel
+RUN useradd --system --uid 10001 --home /app aiffel \
+  && install -d -o aiffel -g aiffel /var/cache/aiffel
+# /var/cache/aiffel : point de montage des volumes de cache (démo : archives de demo-data). Un volume
+# nommé vide reprend le propriétaire du dossier de l'image ; sans lui, il serait à root et illisible.
 WORKDIR /app
 COPY --from=build --chown=aiffel:aiffel /app /app
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
