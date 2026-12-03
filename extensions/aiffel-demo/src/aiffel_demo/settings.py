@@ -24,7 +24,7 @@ class DemoSettings(BaseSettings):
     demo_data_repo: str = "ekylibre/demo-data"
     aiffel_demo_cache_dir: Path = Path("/tmp/aiffel-demo")
     # Contact affiché dans l'avertissement aux visiteurs (adresse ou page), facultatif.
-    aiffel_demo_contact: str | None = None
+    aiffel_demo_contact: str | None = "https://ekylibre.com"
     # Chat web : messages par visiteur et par heure.
     aiffel_demo_web_hourly: int = 30
     # Export quotidien du journal (stockage compatible S3, adressage par chemin). Sans adresse ni
