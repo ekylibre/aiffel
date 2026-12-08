@@ -3,12 +3,10 @@
 {% block content %}
 <h1>Relier votre ferme</h1>
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-{% if fourmy %}
 <p>Duke lit votre ferme dans <strong>Fourmy</strong> avec une clé d'accès que vous créez dans Fourmy : <em>Ma ferme</em>, puis <em>Accès externes</em>, puis <em>Créer une clé</em>. Ouvrez au moins le Parcellaire en lecture, et les Interventions en écriture pour que Duke puisse vous proposer des saisies (vous les validez dans Fourmy). Aiffel garde la clé chiffrée et ne l'affiche plus jamais.</p>
 <form method="post" action="/connect" autocomplete="off">
   <input type="hidden" name="c" value="{{ code }}">
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <input type="hidden" name="kind" value="fourmy">
   <label for="url">Adresse de Fourmy</label>
   <input id="url" name="url" required value="{{ url }}" placeholder="https://app.fourmy.org" autocapitalize="none" spellcheck="false" inputmode="url">
   <label for="key">Clé d'accès Fourmy</label>
@@ -16,22 +14,4 @@
   <small>La clé est vérifiée auprès de Fourmy avant d'être enregistrée.</small>
   <button type="submit">Relier ma ferme</button>
 </form>
-<details{% if kind == "ekylibre" %} open{% endif %}>
-<summary>Ancien raccordement : Ekylibre</summary>
-{% endif %}
-<p>Connectez-vous avec votre compte Ekylibre. Aiffel garde seulement un jeton d'accès chiffré : votre mot de passe n'est pas conservé.</p>
-<form method="post" action="/connect" autocomplete="on">
-  <input type="hidden" name="c" value="{{ code }}">
-  <input type="hidden" name="csrf" value="{{ csrf }}">
-  <input type="hidden" name="kind" value="ekylibre">
-  <label for="instance">Adresse de votre ferme</label>
-  <input id="instance" name="instance" required placeholder="demo.ekylibre-dev.com" value="{{ instance }}" autocapitalize="none" spellcheck="false" inputmode="url">
-  <small>Le début de l'adresse que vous utilisez pour ouvrir Ekylibre.</small>
-  <label for="email">Email</label>
-  <input id="email" name="email" type="email" required autocomplete="username" value="{{ email }}">
-  <label for="password">Mot de passe Ekylibre</label>
-  <input id="password" name="password" type="password" required autocomplete="current-password">
-  <button type="submit">Me connecter</button>
-</form>
-{% if fourmy %}</details>{% endif %}
 {% endblock %}

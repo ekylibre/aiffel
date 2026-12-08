@@ -61,7 +61,6 @@ def pairing(app_sessions: Sessions, keyring: Keyring, fake: FakeFourmy) -> Pairi
     return PairingService(
         app_sessions,
         keyring,
-        None,  # type: ignore[arg-type]  # pas d'Ekylibre ici
         timedelta(minutes=15),
         fourmy=_fourmy(app_sessions, keyring, fake),
     )
@@ -249,7 +248,7 @@ def _handlers(pairing: PairingService, sessions: Sessions, keyring: Keyring) -> 
 
     return Handlers(
         pairing,
-        FarmContextService(sessions, keyring, None),  # type: ignore[arg-type]
+        FarmContextService(sessions, keyring),
         "https://aiffel.test",
         assistant,
         fourmy=FourmyMenu(pairing, pairing.fourmy, "https://aiffel.test"),
@@ -322,13 +321,13 @@ async def test_connect_page_relies_the_farm_with_fourmy(
         notified.append(result)
 
     app = FastAPI()
-    app.include_router(web_router(pairing, (), on_paired, secure_cookies=False))
+    app.include_router(web_router(pairing, on_paired, secure_cookies=False))
     code = await pairing.create_code(await _identity(app_sessions, keyring, "401"))
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         page = await client.get("/connect", params={"c": code})
-        assert "fmy_" in page.text and "Ancien raccordement" in page.text
+        assert "fmy_" in page.text and "kylibre" not in page.text
         csrf = await _csrf(client, "/connect", code)
-        form = {"c": code, "csrf": csrf, "kind": "fourmy", "url": "fourmy.test"}
+        form = {"c": code, "csrf": csrf, "url": "fourmy.test"}
         wrong = await client.post("/connect", data={**form, "key": "fmy_mauvaise_0123456789ab"})
         assert wrong.status_code == 422 and "fmy_mauvaise" not in wrong.text
         csrf = re.search(r'name="csrf" value="([^"]+)"', wrong.text).group(1)  # type: ignore[union-attr]
@@ -351,7 +350,7 @@ async def test_fourmy_page_changes_the_key_of_the_same_farm_only(
         sent.append(message)
 
     app = FastAPI()
-    farms = FarmContextService(app_sessions, keyring, None)  # type: ignore[arg-type]
+    farms = FarmContextService(app_sessions, keyring)
     app.include_router(fourmy_router(pairing, farms, pairing.fourmy, notify, secure_cookies=False))
     code = await pairing.create_code(owner.identity_id, PURPOSE_FOURMY)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

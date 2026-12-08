@@ -50,10 +50,13 @@ async def test_connect_stores_the_key_encrypted_with_the_open_tools(env: Env) ->
             assert FOURMY_KEY.encode() not in secret.ciphertext
             audit = (
                 await session.scalars(
-                    select(AuditLog).where(
+                    select(AuditLog)
+                    .where(
                         AuditLog.action == "connection.created",
                         AuditLog.target == "fourmy:f-0001",
                     )
+                    .order_by(AuditLog.id.desc())
+                    .limit(1)  # le premier est celui de l'appairage de la ferme
                 )
             ).one()
             assert FOURMY_KEY not in str(audit.details)

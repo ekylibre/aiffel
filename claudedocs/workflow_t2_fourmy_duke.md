@@ -6,8 +6,8 @@
 > - `docs/requirements.md` §10.
 >
 > Stratégie : **systématique, une PR par lot**. Chaque PR garde la CI verte (ruff, ruff format, mypy, pytest).
-> Ekylibre reste en place jusqu'à F6.
-> Étape suivante : `/sc:implement F6` (F5 en revue).
+> Ekylibre est retiré au lot F6.
+> Étape suivante : fusion de F6, puis fin du lot (image, démo, recette) ; F0 reste à envoyer.
 
 ## État
 
@@ -18,8 +18,8 @@
 | F2 — Appairage par Fourmy, `/fourmy`, `/inviter` | ✅ fusionné | #49 |
 | F3 — Dépôt direct et suivi ; retrait de `PendingAction` et de `/droits` | ✅ fusionné | #50 |
 | F4 — Duke dans le cœur ; démo branchée sur le cœur | ✅ fusionné | #51 |
-| F5 — Brouillons Lyvre et photo de facture | 🔄 en revue | `feat/f5-lyvre-drafts` |
-| F6 — Suppression d'Ekylibre ; CLAUDE.md et documentation | ⏳ | — |
+| F5 — Brouillons Lyvre et photo de facture | ✅ fusionné | #52 |
+| F6 — Suppression d'Ekylibre ; CLAUDE.md et documentation | 🔄 en revue | `feat/f6-drop-ekylibre` |
 
 ## 0. Ordre et parallélisme
 

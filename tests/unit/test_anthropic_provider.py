@@ -21,8 +21,8 @@ RESPONSE = {
         {
             "type": "tool_use",
             "id": "tu_1",
-            "name": "ekylibre_parcelles",
-            "input": {"query": "noue"},
+            "name": "fourmy_parcelles",
+            "input": {"recherche": "noue"},
         },
     ],
     "usage": {
@@ -51,7 +51,7 @@ async def test_request_shape_and_parsing() -> None:
         seen["beta"] = request.headers.get("anthropic-beta", "")
         return httpx2.Response(200, json=RESPONSE)
 
-    tools = [{"name": "ekylibre_parcelles", "description": "d", "input_schema": {"type": "object"}}]
+    tools = [{"name": "fourmy_parcelles", "description": "d", "input_schema": {"type": "object"}}]
     result = await _provider(handler).complete(
         SystemPrompt(stable="RÈGLES", volatile="Ferme : Demo"),
         [{"role": "user", "content": "Où est la Noue ?"}],
@@ -72,7 +72,7 @@ async def test_request_shape_and_parsing() -> None:
 
     assert result.text == "Je regarde."
     assert [(c.name, c.input) for c in result.tool_calls] == [
-        ("ekylibre_parcelles", {"query": "noue"})
+        ("fourmy_parcelles", {"recherche": "noue"})
     ]
     assert result.usage.cache_read_tokens == 2000 and result.stop_reason == "tool_use"
     assert len(result.assistant_content) == 2

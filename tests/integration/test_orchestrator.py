@@ -1,10 +1,10 @@
-"""Tour de conversation complet (A4) : faux modèle scripté, faux Ekylibre, vrai Postgres."""
+"""Tour de conversation complet (A4) : faux modèle scripté, faux Fourmy, vrai Postgres."""
 
 import copy
 import json
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -13,20 +13,18 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aiffel.channels.base import InboundKind, InboundMessage
 from aiffel.channels.dispatcher import Caller
-from aiffel.channels.identity import IdentityService
-from aiffel.connectors.ekylibre.auth import EkylibreInstance
 from aiffel.connectors.plantnet.client import Match
 from aiffel.db.models import Connection, FarmMemory, Message
-from aiffel.db.session import farm_session, global_session
+from aiffel.db.session import farm_session
 from aiffel.extensions import ToolCallEvent, TurnEvent, UsageEvent
 from aiffel.farm_context import FarmContextService, FarmRef
 from aiffel.orchestrator.agent import (
+    FOURMY_RECONNECT,
     PHOTO_FAILED,
     PHOTO_LATER,
     PHOTO_NOTE,
     PHOTO_QUESTION,
     PHOTO_TOO_LARGE,
-    RECONNECT,
     REFUSED,
     TOO_LONG,
     UNAVAILABLE,
@@ -34,15 +32,15 @@ from aiffel.orchestrator.agent import (
 )
 from aiffel.orchestrator.llm import LLMError, LLMResult, SystemPrompt, ToolCall, Usage
 from aiffel.orchestrator.runtime import AgentRuntime
-from aiffel.pairing import PairingResult, PairingService
+from aiffel.pairing import PairingResult
 from aiffel.tools.catalog import phase1_tools
 from aiffel.tools.registry import ToolGateway
-from aiffel.vault import Keyring, SecretValue
+from aiffel.vault import Keyring
 from aiffel.voice import AudioTooLargeError
-from tests.fakes import FakeEkylibre
+from tests.fake_fourmy import FOURMY_KEY, FakeFourmy
+from tests.paired_farm import fourmy_service, pair_farm
 
 Sessions = async_sessionmaker[AsyncSession]
-DEMO = EkylibreInstance("https://demo.ekylibre-dev.com", "demo")
 
 
 def tool_turn(*calls: tuple[str, dict[str, Any]]) -> LLMResult:
@@ -113,7 +111,7 @@ class FakeLexicon:
 @pytest.fixture
 async def paired(
     app_sessions: Sessions, owner_sessions: Sessions, keyring: Keyring
-) -> AsyncIterator[tuple[PairingResult, FakeEkylibre, FarmContextService]]:
+) -> AsyncIterator[tuple[PairingResult, FakeFourmy, FarmContextService]]:
     async with owner_sessions() as session, session.begin():
         await session.execute(
             text(
@@ -122,25 +120,16 @@ async def paired(
                 "aiffel.conversations, aiffel.farm_memory CASCADE"
             )
         )
-    fake = FakeEkylibre()
-    async with fake.client() as http:
-        pairing = PairingService(app_sessions, keyring, http, timedelta(minutes=15))
-        async with global_session(app_sessions) as session:
-            identity = await IdentityService(SecretValue("sel"), keyring).resolve(
-                session, "telegram", "4242"
-            )
-        result = await pairing.complete(
-            await pairing.create_code(identity.id),
-            DEMO,
-            "chef@demo.fr",
-            SecretValue("motdepasse-chef"),
-        )
-        yield result, fake, FarmContextService(app_sessions, keyring, http)
+    farm = await pair_farm(app_sessions, keyring)
+    yield farm.owner, farm.fake, FarmContextService(app_sessions, keyring)
 
 
 def _orchestrator(
     sessions: Sessions, farms: FarmContextService, provider: ScriptedProvider, **kwargs: Any
 ) -> Orchestrator:
+    fourmy = kwargs.pop("fourmy", None)
+    if isinstance(fourmy, FakeFourmy):
+        fourmy = fourmy_service(sessions, farms.keyring, fourmy)
     return Orchestrator(
         sessions,
         farms,
@@ -149,6 +138,7 @@ def _orchestrator(
         AgentRuntime.load(),
         lexicon=kwargs.pop("lexicon", FakeLexicon()),
         model_label="fake",
+        fourmy=fourmy,
         **kwargs,
     )
 
@@ -167,15 +157,15 @@ def _farm(result: PairingResult) -> tuple[Caller, FarmRef]:
 
 
 async def test_tool_loop_answers_with_farm_data_and_no_secret_reaches_the_model(
-    app_sessions: Sessions, paired: tuple[PairingResult, FakeEkylibre, FarmContextService]
+    app_sessions: Sessions, paired: tuple[PairingResult, FakeFourmy, FarmContextService]
 ) -> None:
-    result, _fake, farms = paired
+    result, fake, farms = paired
     provider = ScriptedProvider(
         tool_turn(
-            ("ekylibre_parcelles", {"query": "grands"}),
+            ("fourmy_parcelles", {"recherche": "grands"}),
             ("lexicon_search_phytosanitary_products", {"name": "Elumis"}),
         ),
-        final("Vous avez la parcelle Grands Champs.\nSource : Ekylibre"),
+        final("Vous avez la parcelle Grands Champs.\nSource : Fourmy"),
     )
     lexicon = FakeLexicon()
     caller, farm = _farm(result)
@@ -185,7 +175,7 @@ async def test_tool_loop_answers_with_farm_data_and_no_secret_reaches_the_model(
         usage.append(event)
 
     [reply] = await _orchestrator(
-        app_sessions, farms, provider, lexicon=lexicon, on_usage=on_usage
+        app_sessions, farms, provider, lexicon=lexicon, on_usage=on_usage, fourmy=fake
     ).run_turn(caller, farm, _msg("Quelles parcelles s'appellent Grands ?"))
     assert reply.text.startswith("Vous avez la parcelle Grands Champs")
 
@@ -193,20 +183,18 @@ async def test_tool_loop_answers_with_farm_data_and_no_secret_reaches_the_model(
     results = second[-1]["content"]
     assert [r["tool_use_id"] for r in results] == ["tu_0", "tu_1"]  # un seul message, dans l'ordre
     zones = json.loads(results[0]["content"])
-    assert zones["source"] == "Ekylibre" and zones["data"]["nombre"] == 1
-    assert "Grands Champs" in results[0]["content"] and "La Noue" not in results[0]["content"]
+    assert zones["source"] == "Fourmy" and zones["data"]["total"] == 1
+    assert "Grands Champs" in results[0]["content"] and "Petit champ" not in results[0]["content"]
     assert lexicon.calls == [("search_phytosanitary_products", {"name": "Elumis"})]
 
     sent = provider.everything_sent()
     for forbidden in (
         str(result.farm_id),
         str(result.user_id),
-        "TOK-CHEF",
-        "chef@demo.fr",
-        "motdepasse",
+        FOURMY_KEY,
     ):
         assert forbidden not in sent
-    assert "Ferme : Demo" in provider.calls[0]["system"].volatile
+    assert "Ferme : GAEC des Essais" in provider.calls[0]["system"].volatile
 
     async with farm_session(app_sessions, result.farm_id) as session:
         stored = [
@@ -224,9 +212,9 @@ async def test_tool_loop_answers_with_farm_data_and_no_secret_reaches_the_model(
 
 
 async def test_history_and_confirmed_aliases_are_used(
-    app_sessions: Sessions, paired: tuple[PairingResult, FakeEkylibre, FarmContextService]
+    app_sessions: Sessions, paired: tuple[PairingResult, FakeFourmy, FarmContextService]
 ) -> None:
-    result, _fake, farms = paired
+    result, fake, farms = paired
     async with farm_session(app_sessions, result.farm_id) as session:
         session.add(
             FarmMemory(
@@ -237,15 +225,17 @@ async def test_history_and_confirmed_aliases_are_used(
             )
         )
         session.add(
-            FarmMemory(farm_id=result.farm_id, kind="alias", content={"non confirmé": "La Noue"})
+            FarmMemory(
+                farm_id=result.farm_id, kind="alias", content={"non confirmé": "Petit champ"}
+            )
         )
     caller, farm = _farm(result)
     provider = ScriptedProvider(
         final("Bonjour."),
-        tool_turn(("ekylibre_parcelles", {"query": "le grand"})),
+        tool_turn(("fourmy_parcelles", {"recherche": "Grands Champs"})),
         final("C'est Grands Champs."),
     )
-    orchestrator = _orchestrator(app_sessions, farms, provider)
+    orchestrator = _orchestrator(app_sessions, farms, provider, fourmy=fake)
     await orchestrator.run_turn(caller, farm, _msg("Bonjour"))
     await orchestrator.run_turn(caller, farm, _msg("Et le grand ?"))
 
@@ -254,32 +244,7 @@ async def test_history_and_confirmed_aliases_are_used(
     assert "« le grand » = Grands Champs" in second_turn["system"].volatile
     assert "non confirmé" not in second_turn["system"].volatile
     zones = json.loads(provider.calls[2]["messages"][-1]["content"][0]["content"])
-    assert [z["name"] for z in zones["data"]["parcelles"]] == ["Grands Champs"]
-
-
-async def test_revoked_token_asks_to_reconnect(
-    app_sessions: Sessions, paired: tuple[PairingResult, FakeEkylibre, FarmContextService]
-) -> None:
-    result, fake, farms = paired
-    fake.revoked.add("TOK-CHEF")
-    provider = ScriptedProvider(
-        tool_turn(("ekylibre_parcelles", {})), final("Ekylibre refuse l'accès.")
-    )
-    caller, farm = _farm(result)
-    [answer, reply] = await _orchestrator(app_sessions, farms, provider).run_turn(
-        caller, farm, _msg("Mes parcelles ?")
-    )
-    assert answer.text == "Ekylibre refuse l'accès." and reply.text == RECONNECT
-    tool_result = provider.calls[1]["messages"][-1]["content"][0]
-    assert tool_result["is_error"] and "refusé" in tool_result["content"]
-    async with farm_session(app_sessions, result.farm_id) as session:
-        assert (await session.scalars(select(Connection))).one().status == "needs_reconnect"
-    # Tour suivant : pas d'appel au modèle tant que la connexion n'est pas refaite.
-    provider_after = ScriptedProvider()
-    [again] = await _orchestrator(app_sessions, farms, provider_after).run_turn(
-        caller, farm, _msg("Et maintenant ?")
-    )
-    assert again.text == RECONNECT and not provider_after.calls
+    assert [z["nom"] for z in zones["data"]["parcelles"]] == ["Grands Champs"]
 
 
 @pytest.mark.parametrize(
@@ -298,7 +263,7 @@ async def test_revoked_token_asks_to_reconnect(
 )
 async def test_failure_modes(
     app_sessions: Sessions,
-    paired: tuple[PairingResult, FakeEkylibre, FarmContextService],
+    paired: tuple[PairingResult, FakeFourmy, FarmContextService],
     script: list[Any],
     expected: str,
 ) -> None:
@@ -313,7 +278,7 @@ async def test_failure_modes(
 
 
 async def test_voice_is_not_sent_to_the_model_yet(
-    app_sessions: Sessions, paired: tuple[PairingResult, FakeEkylibre, FarmContextService]
+    app_sessions: Sessions, paired: tuple[PairingResult, FakeFourmy, FarmContextService]
 ) -> None:
     result, _fake, farms = paired
     provider = ScriptedProvider()
@@ -325,7 +290,7 @@ async def test_voice_is_not_sent_to_the_model_yet(
 
 
 async def test_unknown_tool_from_the_model_is_refused(
-    app_sessions: Sessions, paired: tuple[PairingResult, FakeEkylibre, FarmContextService]
+    app_sessions: Sessions, paired: tuple[PairingResult, FakeFourmy, FarmContextService]
 ) -> None:
     result, _fake, farms = paired
     provider = ScriptedProvider(tool_turn(("bash", {"cmd": "cat /etc/passwd"})), final("ok"))
@@ -358,7 +323,7 @@ def _photo(caption: str | None = None) -> InboundMessage:
 
 
 async def test_photo_is_analysed_by_plantnet_and_never_sent_to_the_model(
-    app_sessions: Sessions, paired: tuple[PairingResult, FakeEkylibre, FarmContextService]
+    app_sessions: Sessions, paired: tuple[PairingResult, FakeFourmy, FarmContextService]
 ) -> None:
     result, _fake, farms = paired
     plantnet = FakePlantNet()
@@ -397,53 +362,36 @@ async def test_photo_is_analysed_by_plantnet_and_never_sent_to_the_model(
 
 
 async def test_revoked_token_keeps_the_photo_diagnosis(
-    app_sessions: Sessions, paired: tuple[PairingResult, FakeEkylibre, FarmContextService]
+    app_sessions: Sessions, paired: tuple[PairingResult, FakeFourmy, FarmContextService]
 ) -> None:
-    """Un refus Ekylibre pendant le tour ne fait plus perdre le résultat de Pl@ntNet."""
+    """Une clé Fourmy refusée pendant le tour ne fait pas perdre le résultat de Pl@ntNet."""
     result, fake, farms = paired
-    fake.revoked.add("TOK-CHEF")
+    fake.revoked = True
 
     async def fetch(_file_id: str, _max: int) -> bytes:
         return b"img"
 
     provider = ScriptedProvider(
-        tool_turn(
-            ("plantnet_identifier_maladie", {}), ("ekylibre_productions", {"campaign": 2026})
-        ),
+        tool_turn(("plantnet_identifier_maladie", {}), ("fourmy_assolement", {})),
         final("Probablement du mildiou. Source : Pl@ntNet"),
     )
     caller, farm = _farm(result)
     replies = await _orchestrator(
-        app_sessions, farms, provider, plantnet=FakePlantNet(), fetch_photo=fetch
+        app_sessions, farms, provider, plantnet=FakePlantNet(), fetch_photo=fetch, fourmy=fake
     ).run_turn(caller, farm, _photo("Qu'est-ce que c'est ?"))
 
-    assert [r.text for r in replies] == ["Probablement du mildiou. Source : Pl@ntNet", RECONNECT]
-    plantnet_result, ekylibre_result = provider.calls[1]["messages"][-1]["content"]
-    assert not plantnet_result["is_error"] and ekylibre_result["is_error"]
+    assert [r.text for r in replies] == [
+        "Probablement du mildiou. Source : Pl@ntNet",
+        FOURMY_RECONNECT,
+    ]
+    plantnet_result, fourmy_result = provider.calls[1]["messages"][-1]["content"]
+    assert not plantnet_result["is_error"] and fourmy_result["is_error"]
     async with farm_session(app_sessions, result.farm_id) as session:
         assert (await session.scalars(select(Connection))).one().status == "needs_reconnect"
 
 
-async def test_unconfirmed_refusal_is_a_tool_error_only(
-    app_sessions: Sessions, paired: tuple[PairingResult, FakeEkylibre, FarmContextService]
-) -> None:
-    """Un 401 sur une donnée, alors que ``users/me`` passe : droits, pas jeton révoqué."""
-    result, fake, farms = paired
-    fake.forbidden.add("/api/v2/cultivable_zones")
-    provider = ScriptedProvider(tool_turn(("ekylibre_parcelles", {})), final("Accès refusé."))
-    caller, farm = _farm(result)
-    [reply] = await _orchestrator(app_sessions, farms, provider).run_turn(
-        caller, farm, _msg("Mes parcelles ?")
-    )
-    assert reply.text == "Accès refusé."
-    tool_result = provider.calls[1]["messages"][-1]["content"][0]
-    assert tool_result["is_error"] and "droits" in tool_result["content"]
-    async with farm_session(app_sessions, result.farm_id) as session:
-        assert (await session.scalars(select(Connection))).one().status == "active"
-
-
 async def test_photo_without_caption_or_without_plantnet(
-    app_sessions: Sessions, paired: tuple[PairingResult, FakeEkylibre, FarmContextService]
+    app_sessions: Sessions, paired: tuple[PairingResult, FakeFourmy, FarmContextService]
 ) -> None:
     result, _fake, farms = paired
     caller, farm = _farm(result)
@@ -463,7 +411,7 @@ async def test_photo_without_caption_or_without_plantnet(
 
 
 async def test_photo_too_large_or_unavailable(
-    app_sessions: Sessions, paired: tuple[PairingResult, FakeEkylibre, FarmContextService]
+    app_sessions: Sessions, paired: tuple[PairingResult, FakeFourmy, FarmContextService]
 ) -> None:
     result, _fake, farms = paired
     caller, farm = _farm(result)
@@ -483,12 +431,12 @@ async def test_photo_too_large_or_unavailable(
 
 
 async def test_turn_and_tool_call_hooks_see_the_whole_turn(
-    app_sessions: Sessions, paired: tuple[PairingResult, FakeEkylibre, FarmContextService]
+    app_sessions: Sessions, paired: tuple[PairingResult, FakeFourmy, FarmContextService]
 ) -> None:
     """Crochets des extensions (journal de la démo) : chaque appel d'outil, puis le tour."""
-    result, _fake, farms = paired
+    result, fake, farms = paired
     provider = ScriptedProvider(
-        tool_turn(("ekylibre_parcelles", {"query": "grands"}), ("outil_inconnu", {})),
+        tool_turn(("fourmy_parcelles", {"recherche": "grands"}), ("outil_inconnu", {})),
         final("Grands Champs."),
     )
     calls: list[ToolCallEvent] = []
@@ -501,20 +449,20 @@ async def test_turn_and_tool_call_hooks_see_the_whole_turn(
         turns.append(event)
 
     async def context_lines(_farm_id: uuid.UUID) -> list[str]:
-        return ["- Fourmy : connecté"]
+        return ["- Lyvre (démo) : connecté"]
 
     orchestrator = _orchestrator(
-        app_sessions, farms, provider, on_turn=on_turn, context_lines=context_lines
+        app_sessions, farms, provider, on_turn=on_turn, context_lines=context_lines, fourmy=fake
     )
     orchestrator.gateway = ToolGateway(phase1_tools(), on_tool_call=on_tool_call)
     caller, farm = _farm(result)
     await orchestrator.run_turn(caller, farm, _msg("Mes parcelles ?"))
 
     assert sorted((c.seq, c.name, c.status) for c in calls) == [
-        (0, "ekylibre_parcelles", "ok"),
+        (0, "fourmy_parcelles", "ok"),
         (1, "outil_inconnu", "denied"),
     ]
-    assert calls[0].arguments in ({"query": "grands"}, {})
+    assert calls[0].arguments in ({"recherche": "grands"}, {})
     [turn] = turns
     assert {c.turn_id for c in calls} == {turn.turn_id}
     assert (turn.question, turn.answer, turn.outcome, turn.tool_calls) == (
@@ -526,11 +474,11 @@ async def test_turn_and_tool_call_hooks_see_the_whole_turn(
     assert turn.channel == "telegram" and turn.user_id == result.user_id
     assert turn.tokens_in == 100 + 50 + 200 and turn.tokens_out == 50
     assert (turn.cache_read_tokens, turn.cache_write_tokens) == (50, 0)
-    assert provider.calls[0]["system"].volatile.endswith("- Fourmy : connecté")
+    assert provider.calls[0]["system"].volatile.endswith("- Lyvre (démo) : connecté")
 
 
 async def test_a_failing_turn_hook_does_not_break_the_answer(
-    app_sessions: Sessions, paired: tuple[PairingResult, FakeEkylibre, FarmContextService]
+    app_sessions: Sessions, paired: tuple[PairingResult, FakeFourmy, FarmContextService]
 ) -> None:
     from aiffel.extensions import Extension, on_turn
 

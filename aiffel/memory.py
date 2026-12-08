@@ -63,7 +63,7 @@ class MemoryService:
         self, farm_id: uuid.UUID, alias: str, target: str
     ) -> AliasProposal | None:
         """Proposition en attente ; ``None`` s'il n'y a rien à retenir (alias déjà retenu, ou nom
-        identique à celui d'Ekylibre)."""
+        identique à celui de la parcelle)."""
         alias, target = " ".join(alias.split()), " ".join(target.split())
         if not alias or not target:
             raise FarmMemoryError("Alias ou parcelle manquant.")

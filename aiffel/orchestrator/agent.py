@@ -25,7 +25,7 @@ from aiffel.db.models import Conversation, FarmMemory, Message, User
 from aiffel.db.session import farm_session, global_session
 from aiffel.deposits import DepositService
 from aiffel.extensions import ContextLines, TurnEvent, TurnHook, TurnOutcome, UsageEvent, UsageHook
-from aiffel.farm_context import EkylibreAccess, FarmContextService, FarmRef
+from aiffel.farm_context import FarmContextService, FarmRef
 from aiffel.farm_llm import NoPlatformCredit, ResolvedLLM
 from aiffel.fourmy import FourmyAccess, FourmyService
 from aiffel.lyvre import LyvreAccess, LyvreService
@@ -42,10 +42,6 @@ HISTORY_MESSAGES = 10
 HISTORY_WINDOW = timedelta(hours=12)
 MAX_TURN_TOKENS = 400_000
 
-RECONNECT = (
-    "Ekylibre a refusé l'accès (déconnexion depuis un autre appareil ou mot de passe changé). "
-    "Envoyez /start pour vous reconnecter."
-)
 LYVRE_RECONNECT = (
     "🔑 Lyvre a refusé la clé de la ferme (révoquée ou expirée). Créez-en une nouvelle dans Lyvre "
     "(Configuration, puis Accès API) et enregistrez-la avec /lyvre."
@@ -205,9 +201,6 @@ class Orchestrator:
             await done(NO_MODEL, "no_model", label)
             return [OutboundMessage(text=NO_MODEL)]
 
-        access = await self.farms.ekylibre(farm, caller.user_id)
-        if access is not None and access.client is None:
-            return [OutboundMessage(text=RECONNECT)]
         fourmy = await self.fourmy.access(farm.farm_id) if self.fourmy is not None else None
         lyvre = (
             await self.lyvre.access(farm.farm_id)
@@ -241,7 +234,6 @@ class Orchestrator:
             role="owner" if farm.role == "owner" else "worker",
             user_id=caller.user_id,
             today=date.today(),
-            ekylibre=access.client if access else None,
             lexicon=self.lexicon,
             aliases=await self._aliases(farm.farm_id),
             skills={name: doc.body for name, doc in self.runtime.skills.items()},
@@ -272,12 +264,10 @@ class Orchestrator:
             await done(UNAVAILABLE, "error", label, tool_calls=ctx.tool_calls)
             return [
                 OutboundMessage(text=UNAVAILABLE),
-                *await self._after_refusal(ctx, farm, access, caller.user_id),
                 *await self._after_lyvre_refusal(ctx, farm, lyvre, caller.user_id),
                 *await self._after_fourmy_refusal(ctx, farm, fourmy, caller.user_id),
             ]
         reconnect = [
-            *await self._after_refusal(ctx, farm, access, caller.user_id),
             *await self._after_lyvre_refusal(ctx, farm, lyvre, caller.user_id),
             *await self._after_fourmy_refusal(ctx, farm, fourmy, caller.user_id),
         ]
@@ -307,15 +297,6 @@ class Orchestrator:
                 )
             )
         return [*replies, *reconnect]
-
-    async def _after_refusal(
-        self, ctx: ToolContext, farm: FarmRef, access: EkylibreAccess | None, user_id: uuid.UUID
-    ) -> list[OutboundMessage]:
-        """Jeton Ekylibre refusé pendant le tour : connexion à refaire, et l'utilisateur le sait."""
-        if not ctx.ekylibre_refused or access is None:
-            return []
-        await self.farms.mark_needs_reconnect(farm, access.connection_id, user_id)
-        return [OutboundMessage(text=RECONNECT)]
 
     async def _after_lyvre_refusal(
         self, ctx: ToolContext, farm: FarmRef, lyvre: LyvreAccess | None, user_id: uuid.UUID
@@ -404,10 +385,6 @@ class Orchestrator:
         ]
         if ctx.fourmy is not None:
             lines.append("- Fourmy (gestion de la ferme) : connecté")
-        if ctx.ekylibre is not None:
-            # Ferme raccordée à Ekylibre (avant Fourmy) ; les autres sources s'annoncent par les
-            # lignes de contexte des extensions.
-            lines.append("- Ekylibre : connecté")
         if ctx.role == "owner":
             if ctx.lyvre is not None:
                 domains = ", ".join(DOMAIN_LABELS.get(d, d) for d in sorted(ctx.lyvre_domains))

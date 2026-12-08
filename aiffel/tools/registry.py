@@ -31,12 +31,9 @@ log = structlog.get_logger()
 MAX_RESULT_CHARS = 20_000
 TOOL_TIMEOUT_S = 30.0
 Role = Literal["owner", "worker"]
-# « farm_data » : une source des données de la ferme, Fourmy ou (jusqu'au lot F6) Ekylibre.
 # « lyvre_write » : domaine ouvert en écriture (brouillons) ; « lyvre_photo » : de plus, une photo
 # dans le message.
-Requirement = Literal[
-    "ekylibre", "fourmy", "farm_data", "lexicon", "plantnet", "lyvre", "lyvre_write", "lyvre_photo"
-]
+Requirement = Literal["fourmy", "lexicon", "plantnet", "lyvre", "lyvre_write", "lyvre_photo"]
 
 
 class ToolFailure(Exception):
@@ -91,9 +88,6 @@ class ToolContext:
     role: Role
     user_id: uuid.UUID
     today: date
-    ekylibre: Any | None = None  # EkylibreClient ; typé Any pour éviter un import circulaire
-    # Jeton Ekylibre refusé (confirmé) pendant le tour : connexion à refaire après la réponse.
-    ekylibre_refused: bool = False
     lexicon: LexiconLike | None = None
     aliases: dict[str, str] = field(default_factory=dict)
     skills: dict[str, str] = field(default_factory=dict)
@@ -134,10 +128,6 @@ class ToolContext:
         if requirement == "fourmy":
             open_tool = domain is None or domain in self.fourmy_tools
             return self.fourmy is not None and open_tool
-        if requirement == "farm_data":
-            return self.fourmy is not None or self.ekylibre is not None
-        if requirement == "ekylibre":
-            return self.ekylibre is not None
         if requirement == "lexicon":
             return self.lexicon is not None
         if requirement == "plantnet":

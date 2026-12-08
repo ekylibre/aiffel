@@ -15,6 +15,5 @@ description: Répondre à une question sur la ferme (parcelles, assolement, inte
    - matériels et entretiens : `fourmy_materiels` ;
    - vigne et chai : `fourmy_plantations`, `fourmy_receptions`, `fourmy_chai`.
    Si la réponse annonce une page suivante (`curseur`) et que la question porte sur le tout, demande la suite avant de conclure.
-   Pour une ferme encore raccordée à Ekylibre, les outils équivalents sont `ekylibre_parcelles`, `ekylibre_productions`, `ekylibre_interventions` et `ekylibre_totaux_intrants`.
 4. Un total (quantités sur plusieurs interventions, azote, surfaces) passe par `calc_somme`, `calc_conversion` ou `calc_dose_par_hectare`.
 5. Réponds en une ou deux phrases avec le chiffre et son unité, puis le détail utile (cinq lignes au plus), puis la ligne « Source : … ». Signale une donnée absente ou incomplète.

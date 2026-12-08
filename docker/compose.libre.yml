@@ -41,6 +41,12 @@ x-app-env: &app-env
   AIFFEL_LLM_MODEL: ${AIFFEL_LLM_MODEL:-claude-opus-5-5}
   AIFFEL_LLM_EFFORT: ${AIFFEL_LLM_EFFORT:-medium}
   AIFFEL_STT_ENABLED: ${AIFFEL_STT_ENABLED:-true}
+  # Fourmy (gestion de la ferme) et Lyvre (comptabilité) : adresse proposée sur les pages de
+  # raccordement, domaines acceptés (vide pour Fourmy : toute adresse https publique).
+  AIFFEL_FOURMY_DEFAULT_URL: ${AIFFEL_FOURMY_DEFAULT_URL:-}
+  AIFFEL_FOURMY_ALLOWED_DOMAINS: ${AIFFEL_FOURMY_ALLOWED_DOMAINS:-[]}
+  AIFFEL_LYVRE_DEFAULT_URL: ${AIFFEL_LYVRE_DEFAULT_URL:-https://app.lyvre.org}
+  AIFFEL_LYVRE_ALLOWED_DOMAINS: ${AIFFEL_LYVRE_ALLOWED_DOMAINS:-["lyvre.org"]}
 
 services:
   db:

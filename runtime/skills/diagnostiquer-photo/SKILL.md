@@ -8,6 +8,6 @@ description: Identifier une maladie, un ravageur ou une plante à partir d'une p
    - au-dessus de 0,5 : « probablement » ;
    - entre 0,2 et 0,5 : « peut-être », avec les deux ou trois hypothèses les plus probables ;
    - en dessous de 0,2 ou sans résultat : dis que l'identification n'est pas fiable et demande une photo plus nette, de près, de l'organe atteint (feuille, tige, fruit), à la lumière du jour.
-4. Rapproche le résultat de ce que tu sais de la ferme (cultures de la campagne avec `fourmy_assolement`, ou `ekylibre_productions` pour une ferme encore raccordée à Ekylibre) : une maladie de la vigne sur une ferme sans vigne doit éveiller le doute.
+4. Rapproche le résultat de ce que tu sais de la ferme (cultures de la campagne avec `fourmy_assolement`) : une maladie de la vigne sur une ferme sans vigne doit éveiller le doute.
 5. Ne prescris jamais de traitement à partir de la photo seule. Si l'utilisateur demande quoi faire, propose de vérifier les produits autorisés avec le savoir-faire `rechercher-produit-phyto`, et rappelle qu'un conseiller ou un technicien confirme le diagnostic.
 6. Cite toujours « Source : Pl@ntNet » et précise qu'il s'agit d'une identification automatique.

@@ -18,7 +18,7 @@ async def _connection(sessions: async_sessionmaker[AsyncSession], farm_id: uuid.
         user_id = user.id
     async with farm_session(sessions, farm_id) as session:
         connection = Connection(
-            farm_id=farm_id, user_id=user_id, connector="ekylibre", base_url="https://x"
+            farm_id=farm_id, user_id=user_id, connector="fourmy", base_url="https://x"
         )
         session.add(connection)
         await session.flush()

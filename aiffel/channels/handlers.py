@@ -9,12 +9,13 @@ from aiffel.channels.dispatcher import UNSUPPORTED, WELCOME, Caller
 from aiffel.channels.fourmy_menu import FourmyMenu
 from aiffel.channels.lyvre_menu import PREFIX as LYVRE_PREFIX
 from aiffel.channels.lyvre_menu import LyvreMenu
-from aiffel.connectors.ekylibre.client import EkylibreError, EkylibreUnauthorized
+from aiffel.connectors.fourmy.client import FourmyAuthError, FourmyError
 from aiffel.extensions import CommandHandler, Extension
 from aiffel.farm_context import FarmContextService, FarmRef
 from aiffel.farm_llm import FarmLLMService, LLMKeyError
 from aiffel.memory import CALLBACK_PREFIX as MEMORY_PREFIX
 from aiffel.memory import FarmMemoryError, MemoryService
+from aiffel.orchestrator.agent import FOURMY_RECONNECT, FOURMY_RECONNECT_WORKER
 from aiffel.pairing import PURPOSE_LLM_KEY, PairingError, PairingResult, PairingService
 from aiffel.providers.catalog import CHOICES, PROVIDERS, ProviderName
 from aiffel.voice import VoiceService
@@ -42,11 +43,11 @@ def help_text(extra: list[str] | None = None) -> str:
 
 
 NO_FARM = "Votre compte n'est relié à aucune ferme. Envoyez /start pour vous connecter."
-RECONNECT = (
-    "Ekylibre a refusé l'accès (déconnexion depuis un autre appareil ou mot de passe changé). "
-    "Envoyez /start pour vous reconnecter."
+NO_FOURMY = (
+    "La ferme n'est pas reliée à Fourmy pour le moment : l'exploitant enregistre sa clé avec "
+    "/fourmy."
 )
-UNAVAILABLE = "Ekylibre ne répond pas pour le moment. Réessayez dans quelques minutes."
+UNAVAILABLE = "Fourmy ne répond pas pour le moment. Réessayez dans quelques minutes."
 MAX_LISTED_ZONES = 30
 MAX_LISTED_FACTS = 20
 LLM_CALLBACK = "llm"
@@ -140,11 +141,6 @@ class Handlers:
                     status = await self.fourmy.fourmy.status(farm.farm_id)
                     if status is not None and status.status == "needs_reconnect":
                         return await self.fourmy.command(caller, farm)
-                access = await self.farms.ekylibre(farm, caller.user_id)
-                # Un lien d'appairage seulement si la connexion Ekylibre est à refaire : une
-                # ferme sans Ekylibre (Fourmy, démo) n'a rien à reconnecter.
-                if access is not None and access.client is None:
-                    return await self.invite(caller, f"Reconnexion à la ferme {farm.name}.")
                 return [OutboundMessage(text=f"Vous êtes connecté à la ferme {farm.name}. /aide")]
             if message.command in ("aide", "help"):
                 extra = [line for e in self.extensions for line in e.help_lines]
@@ -223,26 +219,34 @@ class Handlers:
         return [heard, *await self.assistant(caller, farm, as_text)]
 
     async def _farm_summary(self, caller: Caller, farm: FarmRef) -> list[OutboundMessage]:
+        """Parcelles de la ferme, lues dans Fourmy (outil ``parcelles``) sans passer par le
+        modèle."""
         if caller.user_id is None:
             return [OutboundMessage(text=NO_FARM)]
-        access = await self.farms.ekylibre(farm, caller.user_id)
-        if access is None or access.client is None:
-            return [OutboundMessage(text=RECONNECT)]
+        service = self.fourmy.fourmy if self.fourmy is not None else None
+        access = await service.access(farm.farm_id) if service is not None else None
+        if service is None or access is None or "parcelles" not in access.tools:
+            return [OutboundMessage(text=NO_FOURMY)]
         try:
-            zones = await access.client.cultivable_zones()
-        except EkylibreUnauthorized:
-            await self.farms.mark_needs_reconnect(farm, access.connection_id, caller.user_id)
-            return [OutboundMessage(text=RECONNECT)]
-        except EkylibreError:
+            data = await access.client.call("parcelles", {})
+        except FourmyAuthError:
+            await service.mark_needs_reconnect(farm.farm_id, access.connection_id, caller.user_id)
+            refused = FOURMY_RECONNECT if farm.role == "owner" else FOURMY_RECONNECT_WORKER
+            return [OutboundMessage(text=refused)]
+        except FourmyError:
             return [OutboundMessage(text=UNAVAILABLE)]
 
+        rows = data.get("parcelles") if isinstance(data, dict) else None
+        parcels = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+        total = data.get("total") if isinstance(data, dict) else None
+        count = total if isinstance(total, int) else len(parcels)
         role = "exploitant" if farm.role == "owner" else "salarié"
-        lines = [f"🌾 Ferme {farm.name} ({role})", f"{len(zones)} parcelle(s) cultivable(s) :"]
-        names = sorted(str(z.get("name") or z.get("work_number") or "?") for z in zones)
+        lines = [f"🌾 Ferme {farm.name} ({role})", f"{count} parcelle(s) :"]
+        names = sorted(str(p.get("nom") or "?") for p in parcels)
         lines += [f"• {name}" for name in names[:MAX_LISTED_ZONES]]
-        if len(names) > MAX_LISTED_ZONES:
-            lines.append(f"… et {len(names) - MAX_LISTED_ZONES} autres.")
-        lines.append("\nSource : Ekylibre")
+        if count > min(len(names), MAX_LISTED_ZONES):
+            lines.append(f"… et {count - min(len(names), MAX_LISTED_ZONES)} autres.")
+        lines.append("\nSource : Fourmy")
         return [OutboundMessage(text="\n".join(lines))]
 
     async def _callback(

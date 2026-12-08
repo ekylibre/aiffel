@@ -92,7 +92,7 @@ async def test_run_case_goes_through_the_real_gateway() -> None:
     outcome = await run_case(orchestrator, case, model="claude-haiku-5-5")
     assert outcome.passed and outcome.tools == ["fourmy_stock"]
     assert "Source : Fourmy" in outcome.answer and outcome.cost_usd > 0
-    # Les outils Fourmy offerts au modèle sont ceux du cœur (pas d'outil Ekylibre).
+    # Les outils Fourmy offerts au modèle sont ceux du cœur (Ekylibre retiré au lot F6).
     offered = {t["name"] for t in provider.calls[0]["tools"]}
     assert "fourmy_proposer_intervention" in offered and not any(
         n.startswith("ekylibre_") for n in offered

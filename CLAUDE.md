@@ -15,15 +15,14 @@ l'abonnement hébergé d'Ekylibre SAS (Aiffel + Fourmy + Lyvre, facturé par `ek
 
 ## Pivot ADR-10 (fusionné le 2026-11-20)
 
-Aiffel remplace progressivement le connecteur Ekylibre par Fourmy (gestion agricole) et Lyvre
-(compta/paie : lecture, et brouillons à vérifier depuis F5). Tranches livrées : T1 (planning + test d'isolation + rename du
-sous-module) et T3 (mode auto-hébergé : `docker/compose.libre.yml`, docs, workflow `publish.yml`).
-Tranches en attente : T2 (connecteur Fourmy), T4 (connecteur Lyvre), T5 (vitrine ekylibre.com).
+Aiffel lit la ferme dans Fourmy (gestion agricole) et la comptabilité dans Lyvre (lecture, et
+brouillons à vérifier). Tranches livrées : T1 (planning, test d'isolation, rename du sous-module),
+T2 (Fourmy et Duke, lots F1 à F6 : le connecteur Ekylibre est retiré), T3 (mode auto-hébergé :
+`docker/compose.libre.yml`, docs, workflow `publish.yml`) et T4 (Lyvre). En attente : T5 (vitrine
+ekylibre.com).
 
-Le connecteur Ekylibre (`aiffel/connectors/ekylibre/`, lecture seule depuis F3) reste en place
-jusqu'au lot F6 de T2 ; les sections ci-dessous le décrivent tel qu'il existe aujourd'hui.
-Depuis F3 (ADR-12), Aiffel ne valide plus rien : il **dépose** des propositions dans Fourmy, que le
-responsable de la ferme valide dans Fourmy.
+Depuis F3 (ADR-12), Aiffel ne valide plus rien : il **dépose** des propositions dans Fourmy et des
+brouillons dans Lyvre, qu'un humain valide dans le logiciel cible.
 
 ## Commandes
 
@@ -54,7 +53,7 @@ le déploiement : `python -m aiffel.channels.telegram.webhook set` enregistre le
 | `aiffel/channels/` | Adaptateurs de canaux (Telegram) |
 | `aiffel/orchestrator/` | Boucle d'outils, `LLMProvider`, chargement des skills et des rules |
 | `aiffel/tools/` | Passerelle d'outils : registre, contexte ferme, filtrage par rôle et capacités |
-| `aiffel/connectors/` | Fourmy (MCP, clé `fmy_…` par ferme, liste fermée d'outils), Ekylibre (REST v2, `EkylibreAuth`), Lexicon (client MCP), Lyvre (outils d'agent REST, clé `lyv_…`), Pl@ntNet |
+| `aiffel/connectors/` | Fourmy (MCP, clé `fmy_…` par ferme, liste fermée d'outils), Lyvre (outils d'agent REST, clé `lyv_…`, liste fermée), Lexicon (client MCP), Pl@ntNet |
 | `aiffel/hooks/` | Hooks déterministes : `pre_tool`, `pre_write`, `post_tool`, `on_turn_end` |
 | `aiffel/vault/` | `SecretStore` (chiffrement d'enveloppe) |
 | `aiffel/db/` | SQLAlchemy 2, migrations Alembic |
@@ -62,19 +61,20 @@ le déploiement : `python -m aiffel.channels.telegram.webhook set` enregistre le
 
 ## Règles non négociables
 
-1. **Aucune écriture définitive dans un logiciel tiers** (ADR-12, qui remplace ADR-04) : Aiffel ne fait
-   que des **dépôts** de la liste fermée `DEPOSITS` (`aiffel/tools/deposits.py`), des propositions ou
-   brouillons qu'un humain valide **dans le logiciel cible**. Ajouter un dépôt est une décision
-   d'architecture.
+1. **Aucune écriture définitive dans un logiciel tiers** (ADR-12, qui remplace ADR-04) : Aiffel lit,
+   et ne fait que des **dépôts** de la liste fermée `DEPOSITS` (`aiffel/tools/deposits.py`) : des
+   propositions (Fourmy) ou des brouillons (Lyvre) qu'un humain valide **dans le logiciel cible**.
+   Les clients des connecteurs refusent tout autre nom d'outil avant le réseau. Ajouter un dépôt est
+   une décision d'architecture.
 2. **Le modèle ne voit jamais un secret ni un `farm_id`** : la passerelle d'outils injecte le contexte de
    ferme et le connecteur déchiffre le secret au moment de l'appel (ADR-01, ADR-06).
 3. **Pas d'outil générique** pour l'agent : ni shell, ni fichiers, ni HTTP libre.
 4. **Logs** : jamais de contenu utilisateur, de jeton, d'email ou de `chat_id` en clair (`aiffel/logging.py`).
-5. **Ekylibre** : ne jamais appeler `DELETE /api/v2/tokens`, car le `simple-token` est partagé avec
-   zero-mobile et Duke (ADR-07).
-6. Les tests `tests/isolation/` sont **bloquants** (dont `test_deposits_only.py` : seuls les dépôts
-   listés), ainsi que `tests/unit/test_lyvre_tools.py::test_lyvre_tools_read_or_draft` (outils
-   Lyvre = lectures ∪ brouillons de `DEPOSITS`, rien d'autre).
+5. Les tests `tests/isolation/` sont **bloquants** : `test_deposits_only.py` (seuls les dépôts
+   listés), `test_core_vs_billing.py` (le cœur n'importe jamais une extension), l'isolation des
+   fermes. Bloquant aussi : `tests/unit/test_lyvre_tools.py::test_lyvre_tools_read_or_draft` (outils
+   Lyvre = lectures ∪ brouillons de `DEPOSITS`, rien d'autre). Non bloquant :
+   `tests/unit/test_no_ekylibre.py` (mentions d'Ekylibre restantes dans `aiffel/` et `runtime/`).
 
 ## Base de données
 
@@ -94,8 +94,7 @@ le déploiement : `python -m aiffel.channels.telegram.webhook set` enregistre le
 - L'agent s'appelle **Duke 🦉**, « l'assistant Aiffel de votre ferme » (F4) : persona générique dans
   `runtime/agents/assistant/AGENT.md`, sans nom de ferme (il vient de la partie volatile). Le
   produit reste Aiffel. Les savoir-faire de données passent par les outils `fourmy_*`
-  (`consulter-donnees`, `enregistrer-intervention`, `verifier-conformite`) ; Ekylibre n'y figure
-  plus que comme repli pour une ferme encore raccordée (jusqu'à F6).
+  (`consulter-donnees`, `enregistrer-intervention`, `verifier-conformite`).
 - Boucle d'outils maison sur l'API Messages (`aiffel/orchestrator/`), modèle `AIFFEL_LLM_MODEL`
   (Claude Opus 5.5 par défaut), effort `AIFFEL_LLM_EFFORT`, repli serveur `fallbacks: "default"`.
 - Prompt système = partie **stable** (agent, règles, index des savoir-faire : mise en cache, identique
@@ -105,10 +104,10 @@ le déploiement : `python -m aiffel.channels.telegram.webhook set` enregistre le
   avec sa source). `access="write"` est toujours refusé ; `access="propose"` exige `deposit`, un couple
   de `DEPOSITS` (sinon `ToolConfigurationError` au démarrage) ; `access="local"` garde une suggestion
   dans Aiffel, confirmée par un bouton hors modèle (mémoire).
-- Un outil n'interrompt jamais le tour : il lève `ToolFailure`, que le modèle voit. Un `401` Ekylibre
-  est confirmé par `users/me` ; s'il l'est, `ctx.ekylibre_refused` bloque les appels Ekylibre suivants,
-  et l'orchestrateur marque la connexion « à reconnecter » puis ajoute le message de reconnexion
-  après la réponse.
+- Un outil n'interrompt jamais le tour : il lève `ToolFailure`, que le modèle voit. Une clé Fourmy ou
+  Lyvre refusée (401) pendant le tour bloque les appels suivants au même logiciel
+  (`ctx.fourmy_refused`, `ctx.lyvre_refused`) ; l'orchestrateur marque la connexion « à
+  reconnecter » puis ajoute le message de reconnexion après la réponse.
 - Schémas des outils Lexicon figés dans `aiffel/connectors/lexicon/tool_schemas.json` (cache de prompt).
 - Dépôts (F3, ADR-12) : `fourmy_proposer_intervention` dépose une proposition ; le code inscrit
   l'auteur en tête du `message`, garde le dépôt dans `deposits` (résumé **généré par le code** à partir
@@ -121,8 +120,8 @@ le déploiement : `python -m aiffel.channels.telegram.webhook set` enregistre le
 
 ## Mémoire de la ferme (F-MEM)
 
-- `aiffel/memory.py` : alias de parcelles (« les Grands Champs » = parcelle Fourmy ou Ekylibre). L'agent les
-  propose avec l'outil `memoire_proposer_alias` (parcelle vérifiée dans Fourmy ou Ekylibre ; `access="local"`) ; rien n'est
+- `aiffel/memory.py` : alias de parcelles (« les Grands Champs » = parcelle Fourmy). L'agent les
+  propose avec l'outil `memoire_proposer_alias` (parcelle vérifiée dans Fourmy ; `access="local"`) ; rien n'est
   retenu avant le bouton « Retenir » (`mem:y:<id>`, traité hors modèle). Seuls les faits confirmés
   entrent dans la partie volatile du prompt.
 - `/memoire` liste ce qui est retenu ; l'exploitant seul peut l'effacer (`mem:rm:<id>`). Un même
@@ -151,17 +150,21 @@ le déploiement : `python -m aiffel.channels.telegram.webhook set` enregistre le
   jamais dans les erreurs ni les journaux). Savoir-faire `runtime/skills/diagnostiquer-photo` :
   nuance selon le score, cite Pl@ntNet, aucun traitement prescrit sur la seule photo.
 
-## Fourmy (T2, lots F1 à F4)
+## Fourmy (T2)
 
 - Connecteur `aiffel/connectors/fourmy/client.py` (MCP, clé `fmy_…` par ferme dans `x-api-key`,
   **liste fermée** d'outils : lectures de l'instantané `tool_schemas.json`, régénéré par
   `scripts/sync_fourmy_tools.py`, plus le dépôt `proposer_intervention`). Service `aiffel/fourmy.py` (connexion
   `connector='fourmy'`, `tenant` = ferme Fourmy, `scopes` = outils ouverts). Outils `fourmy_<nom>`.
-- Appairage libre (`PairingService.complete_fourmy`, page `/connect`) : la clé crée ou retrouve la
-  ferme ; la personne devient exploitante (`FIRST_MEMBER_ROLE`, hypothèse H1). `/inviter` donne un
-  lien `t.me/<bot>?start=<code>` (48 h, usage unique) : `/start <code>` ajoute un salarié.
-  `/fourmy` (exploitant) change la clé, de la même ferme Fourmy seulement.
-- Tests : `tests/fake_fourmy.py`, vrai serveur MCP en mémoire (`httpx2.ASGITransport`).
+- Appairage (`PairingService.complete_fourmy`, page `/connect`, seul raccordement depuis F6) : la clé
+  crée ou retrouve la ferme ; la personne devient exploitante (`FIRST_MEMBER_ROLE`, hypothèse H1).
+  `/inviter` donne un lien `t.me/<bot>?start=<code>` (48 h, usage unique) : `/start <code>` ajoute
+  un salarié. `/fourmy` (exploitant) change la clé, de la même ferme Fourmy seulement. `/ferme`
+  liste les parcelles lues dans Fourmy, sans passer par le modèle.
+- Adresse de Fourmy : `https`, adresses IP publiques seulement (SSRF) ; `AIFFEL_FOURMY_ALLOWED_DOMAINS`
+  la restreint (vide : mode libre), `AIFFEL_FOURMY_DEFAULT_URL` la propose.
+- Tests : `tests/fake_fourmy.py`, vrai serveur MCP en mémoire (`httpx2.ASGITransport`) ;
+  `tests/paired_farm.py` appaire une ferme (exploitant, puis salarié invité) pour les tests.
 - Banc de Duke : `uv run python -m tests.eval.run_golden` (vrai modèle, 19 questions de
   `tests/eval/golden.yaml` sur la ferme fictive de `tests/eval/golden.py`, score sur les outils
   appelés ; rapport dans `tests/eval/reports/`).
