@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from aiffel.vault import Keyring
 from aiffel_demo.bundle import fetch_bundle, read_bundle
 from aiffel_demo.journal import DemoState
-from aiffel_demo.load import Caller, LoadResult, load_demo
+from aiffel_demo.load import Caller, DemoFourmy, LoadResult, load_demo
 from aiffel_demo.settings import DemoSettings
 
 log = structlog.get_logger()
@@ -43,7 +43,7 @@ class DemoService:
         keyring: Keyring,
         state: DemoState,
         http: httpx.AsyncClient,
-        fourmy: Caller | None,
+        fourmy: DemoFourmy | None,
         lyvre: Caller | None,
     ) -> None:
         self.settings = settings

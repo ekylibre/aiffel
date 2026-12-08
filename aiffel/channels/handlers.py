@@ -29,12 +29,16 @@ HELP_LINES = (
     "• /start : relier ou reconnecter votre ferme",
     "• /aide : ce message",
 )
-HELP_END = "Bientôt : enregistrer une intervention en me la dictant, et répondre à vos questions."
+HELP_END = (
+    "Écrivez-moi ou envoyez un vocal : je réponds sur la ferme (parcelles, interventions, "
+    "stocks…) et je propose dans Fourmy les interventions que vous me décrivez."
+)
 
 
 def help_text(extra: list[str] | None = None) -> str:
     lines = [*HELP_LINES[:-1], *(extra or []), HELP_LINES[-1]]
-    return "Voici ce que je sais faire pour l'instant :\n" + "\n".join(lines) + f"\n\n{HELP_END}"
+    intro = "Duke 🦉, l'assistant Aiffel de votre ferme. Commandes :"
+    return f"{intro}\n" + "\n".join(lines) + f"\n\n{HELP_END}"
 
 
 NO_FARM = "Votre compte n'est relié à aucune ferme. Envoyez /start pour vous connecter."
@@ -56,8 +60,8 @@ BotUsername = Callable[[], Awaitable[str | None]]
 
 def joined_text(result: PairingResult) -> str:
     return (
-        f"Bienvenue à la ferme {result.farm_name} ✅ Posez-moi vos questions sur la ferme : "
-        "parcelles, interventions, stocks… /aide"
+        f"Bienvenue à la ferme {result.farm_name} ✅ Je suis Duke 🦉, l'assistant Aiffel de la "
+        "ferme : posez-moi vos questions (parcelles, interventions, stocks…). /aide"
     )
 
 

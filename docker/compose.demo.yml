@@ -46,6 +46,9 @@ x-app-env: &app-env
   AIFFEL_DEMO_CACHE_DIR: /var/cache/aiffel
   DEMO_DATA_REPO: ${DEMO_DATA_REPO:-ekylibre/demo-data}
   DEMO_FOURMY_URL: ${DEMO_FOURMY_URL:-https://demo.fourmy.org}
+  # Connecteur Fourmy du cœur (F4) : la liste de domaines remplace le contrôle des adresses
+  # publiques, que l'alias lan-relay de demo.fourmy.org (adresse privée) ne passerait pas.
+  AIFFEL_FOURMY_ALLOWED_DOMAINS: ${AIFFEL_FOURMY_ALLOWED_DOMAINS:-["fourmy.org"]}
   FOURMY_DEMO_API_KEY: ${FOURMY_DEMO_API_KEY:?requise}
   # Lyvre (lot W4) : vides, Duke n'a pas d'outils Lyvre.
   DEMO_LYVRE_URL: ${DEMO_LYVRE_URL:-}

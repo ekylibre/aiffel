@@ -9,17 +9,20 @@ du cœur refuse tout outil hors de l'instantané de lecture : rien n'est écrit 
 
 from __future__ import annotations
 
+import uuid
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from aiffel.connectors.lyvre.client import TOOL_SCHEMAS, LyvreAuthError, LyvreError
 from aiffel.tools.lyvre import PREFIX, _source
 from aiffel.tools.registry import ToolContext, ToolFailure, ToolOutput, ToolSpec
-from aiffel_demo.fourmy import DemoFarm, FourmyCaller
 
+LyvreCaller = Callable[[str, dict[str, Any]], Awaitable[Any]]
+DemoFarm = Callable[[], Awaitable[uuid.UUID | None]]
 ALL_ROLES = frozenset({"owner", "worker"})
 
 
-def _handler(remote: str, domain: str, call: FourmyCaller, demo_farm: DemoFarm) -> Any:
+def _handler(remote: str, domain: str, call: LyvreCaller, demo_farm: DemoFarm) -> Any:
     async def handler(ctx: ToolContext, args: dict[str, Any]) -> ToolOutput:
         if ctx.farm_id != await demo_farm():
             raise ToolFailure("La comptabilité n'est raccordée qu'à la ferme de démonstration.")
@@ -34,7 +37,7 @@ def _handler(remote: str, domain: str, call: FourmyCaller, demo_farm: DemoFarm) 
     return handler
 
 
-def lyvre_demo_tools(call: FourmyCaller, demo_farm: DemoFarm) -> list[ToolSpec]:
+def lyvre_demo_tools(call: LyvreCaller, demo_farm: DemoFarm) -> list[ToolSpec]:
     return [
         ToolSpec(
             name=f"{PREFIX}{name}",

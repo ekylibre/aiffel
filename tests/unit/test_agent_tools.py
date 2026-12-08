@@ -154,7 +154,7 @@ def test_parse_markdown_frontmatter() -> None:
 
 def test_an_extension_runtime_replaces_core_content_by_name(tmp_path) -> None:  # type: ignore[no-untyped-def]
     (tmp_path / "agents" / "assistant").mkdir(parents=True)
-    (tmp_path / "agents" / "assistant" / "AGENT.md").write_text("Tu es Duke.")
+    (tmp_path / "agents" / "assistant" / "AGENT.md").write_text("Tu es Duke de la démo.")
     (tmp_path / "rules").mkdir()
     (tmp_path / "rules" / "05-ecriture.md").write_text("Écriture de la démo.")
     (tmp_path / "rules" / "06-demo.md").write_text("Ferme de démonstration.")
@@ -164,11 +164,11 @@ def test_an_extension_runtime_replaces_core_content_by_name(tmp_path) -> None:  
     )
     core = AgentRuntime.load()
     runtime = AgentRuntime.load(overlays=[tmp_path])
-    assert runtime.agent.body == "Tu es Duke."
+    assert runtime.agent.body == "Tu es Duke de la démo."
     bodies = [rule.body for rule in runtime.rules]
     assert "Écriture de la démo." in bodies and bodies[-1] == "Ferme de démonstration."
     assert len(runtime.rules) == len(core.rules) + 1
     assert runtime.skills["consulter-donnees"].description == "version démo"
     assert runtime.skills.keys() == core.skills.keys()
     # Le cœur seul ne change pas.
-    assert core.agent.body.startswith("Tu es Aiffel")
+    assert core.agent.body.startswith("Tu es Duke 🦉, l'assistant Aiffel")
