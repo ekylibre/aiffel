@@ -49,6 +49,9 @@
 | **Mémoire** | Faits par ferme (alias de parcelles, produits habituels, préférences) proposés par l'agent et **confirmés par l'utilisateur** avant d'être retenus | table `farm_memory` |
 
 ### ADR-04 — Écriture : **l'agent propose, le code exécute** (validation hors modèle)
+
+> **Supersédé le 2026-12-08 par l'ADR-12** ([`t2_fourmy_duke.md`](t2_fourmy_duke.md)) : la validation
+> se fait dans le logiciel cible (Fourmy, Lyvre) ; Aiffel n'a plus de bouton Valider.
 - Les outils d'écriture ne font **jamais** l'écriture : ils créent une `PendingAction` (charge utile
   normalisée, résumé lisible, contrôles passés, empreinte, expiration de 24 h).
 - Telegram affiche le résumé avec les boutons **Valider / Corriger / Annuler**. Le *callback* du bouton est

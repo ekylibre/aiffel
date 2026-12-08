@@ -1,7 +1,12 @@
-# Aiffel — Spécification des exigences (brainstorm v0.1)
+# Aiffel — Spécification des exigences (brainstorm v0.2)
 
-> Statut : brouillon issu de la session `/sc:brainstorm` du 2026-10-24.
-> Étape suivante : `/sc:design` (architecture) puis `/sc:workflow` (plan d'implémentation).
+> Statut : brouillon issu de la session `/sc:brainstorm` du 2026-10-24, mis à jour le 2026-12-08.
+> La **§10** ajoute les exigences venues de la plateforme Ekylibre (identité, provisioning,
+> domaines, staging), des API de Fourmy et de Lyvre telles qu'elles sont livrées, et de la démo.
+> Elle prévaut sur les sections 1 à 9 quand elles divergent. Point d'avancement :
+> [`../claudedocs/point_avancement_2026-12-08.md`](../claudedocs/point_avancement_2026-12-08.md).
+> Conception de T2 (Fourmy, ADR-12/13, Duke, brouillons Lyvre) : [`architecture/t2_fourmy_duke.md`](architecture/t2_fourmy_duke.md).
+> Étape suivante : `/sc:workflow` (plan d'implémentation).
 >
 > **Pivot ADR-10 (fusionné le 2026-11-20).** Ce document garde son cadrage initial pour mémoire,
 > mais plusieurs exigences ont évolué depuis : Ekylibre n'est plus le système de référence
@@ -317,3 +322,174 @@ Apports pour Aiffel :
 | **3** | UC-3 Réglementaire / PAC, UC-4 Gestion / compta | + Lyvre (API/MCP) | Telegram + Web |
 | **4** | Logiciels propriétaires (mode d'accès mixte) | + Mes Parcelles, Geofolia, Smag Farmer | idem |
 | **5** | Application mobile native, marketplace intégrateurs | — | + Mobile |
+
+> Depuis le pivot ADR-10, la **phase 1 cible Fourmy** à la place d'Ekylibre, et Lyvre (lecture)
+> est déjà livré (T4), en avance sur la phase 3.
+
+## 10. Mise à jour du 2026-12-08 : plateforme Ekylibre, Fourmy et Lyvre réels
+
+Sources :
+- dossier Drive « Ekylibre » : ADR Identité commune, Keycloak (exigences, conception, exploitation), Plan des domaines, Staging, Démo unifiée GAEC JOULIN, Hermes, Messagerie et Zammad, Fourmy face au guide SMAG ;
+- dépôts `fourmy` (`docs/acces-externes.md`, `docs/provisioning.md`) et `lyvre` (`doc/api_mcp.md`, `claudedocs/besoins_api_mcp_aiffel.md`).
+
+Les ID suivent les familles existantes ; les nouvelles familles sont F-ID (identité), F-PRV (provisioning), F-ENV (environnements) et F-PLT (plateforme).
+
+### 10.1 Connecteur Fourmy (remplace F-CON-8 et F-CON-9)
+
+- **F-CON-10** : Aiffel consomme le **serveur MCP de Fourmy** (`https://<fourmy>/mcp`, Streamable HTTP).
+  Le REST `/api/v1` décrit par `openapi.json` sert de repli. Aucun protocole propre à Aiffel n'est demandé à Fourmy.
+- **F-CON-11** : outils couverts.
+  - Les **15 lectures** : `fermes`, `parcelles`, `fiche_parcelle`, `interventions_periode`, `detail_intervention`, `interventions_prevues`, `registre_phyto`, `assolement`, `activites`, `stock`, `materiels`, `controles_certification`, `plantations`, `receptions`, `chai`.
+  - **`proposer_intervention`** (`access="propose"`) et **`etat_propositions`**.
+  - Les schémas sont figés comme pour Lexicon et Lyvre.
+  - L'outil est absent si le module Fourmy correspondant n'est pas ouvert à l'accès.
+- **F-CON-12** : authentification par **clé `fmy_…` par ferme** (décision Q20).
+  - En mode libre, l'exploitant colle la clé sur une page web ouverte par un lien à usage unique, comme pour Lyvre.
+  - En mode hébergé, le provisioning la transmet (F-PRV-3).
+  - La clé est rangée chiffrée dans le coffre et n'est jamais vue par le modèle (F-VLT-2).
+  - Elle doit ouvrir les modules utiles en « Lecture et propositions ».
+  - L'OAuth 2.1 de Fourmy (client `aiffel`) est hors périmètre ; ce sera une option possible plus tard.
+  - Conséquence : Fourmy voit un seul compte de service par ferme, et le plafond de ses droits ne suit plus le rôle de chaque salarié.
+    C'est donc **Aiffel qui filtre par rôle**, comme aujourd'hui, et chaque proposition porte le **nom de l'auteur** Telegram.
+- **F-CON-13** : **la validation se fait dans Fourmy seulement** (décision Q17, option b).
+  - L'agent dépose directement la proposition avec `proposer_intervention`, sans bouton Valider côté Aiffel.
+  - Un `owner` la valide dans l'écran « À valider » de Fourmy (expiration après 90 jours).
+  - Aiffel restitue aussitôt la référence de la proposition et les **contrôles** renvoyés par Fourmy (phyto, ZNT, nitrates, HVE, AB, appellation).
+  - Il suit ensuite l'état de la proposition (en attente, acceptée, corrigée, refusée, expirée) et en informe l'auteur.
+  - Voir F-ECR-5.
+- **F-CON-14** : erreurs.
+  - 422 (parcelle hors périmètre, produit inconnu) : le modèle la voit et reformule.
+  - 429 (120 appels par minute, 10 000 par jour) : nouvel essai différé.
+  - 403 (ferme suspendue) : message d'abonnement, pas d'erreur technique.
+  - Pagination par curseur (50 éléments).
+- **F-CON-15** : le connecteur Ekylibre est supprimé du cœur une fois F-CON-10 à F-CON-14 livrés (décision du pivot).
+  Le client MCP de la démo (`extensions/aiffel-demo/.../fourmy.py`) sert de point de départ.
+
+### 10.2 Connecteur Lyvre (précise F-CON-6 et F-CON-7)
+
+- **F-CON-16** : Lyvre est lu par ses **outils d'agent REST** (`/api/v1/agent/tools`), avec une clé `lyv_…` liée à une structure et à un utilisateur.
+  - L'instantané des outils est régénéré à chaque version de Lyvre.
+  - Un test signale tout outil apparu ou disparu.
+- **F-CON-17** : Aiffel **écrit des brouillons dans Lyvre** (décision Q18). Les outils concernés sont `create_purchase_draft`, `attach_document`, `create_supplier` et `create_entry_draft`, plus le dépôt de pièces `POST /agent/files`.
+  - Usage prioritaire (A5 de Lyvre) : saisie d'achats et de dépenses, notamment par une **photo de facture** envoyée sur Telegram et transmise en mémoire, sans écriture sur disque.
+  - Les brouillons se valident dans Lyvre (file « à vérifier », badge « Aiffel »).
+  - `access="propose"` ; idempotence par `idempotency_key` et `external_ref`.
+  - Les brouillons sont réservés aux exploitants, comme la lecture.
+  - La clé Lyvre doit être celle d'un utilisateur qui a le droit d'écrire (pas un expert-comptable) et ouvrir les domaines `accounting`, `purchases` et `parties`.
+  - Aucun outil Lyvre n'écrit en définitif : le test bloquant `test_no_lyvre_write_tool` devient « **aucun outil Lyvre hors lecture et brouillons** », avec une liste fermée.
+- **F-CON-18** : lien Fourmy → Lyvre. Une intervention acceptée dans Fourmy peut produire un brouillon Lyvre portant `external_ref = fourmy:<type>/<id>`, à valider avec les deux équipes.
+
+### 10.3 Identité commune (Keycloak `id.ekylibre.farm`)
+
+- **F-ID-1** : en mode hébergé, Aiffel est un **client OIDC générique**.
+  - Configuration par `ISSUER`, `CLIENT_ID` et `CLIENT_SECRET`, découverte par `.well-known`, aucun SDK propre à Keycloak.
+  - Le client `aiffel` est déjà déclaré dans les realms `ekylibre-farm` et `ekylibre-dev`.
+- **F-ID-2** : un compte se lie par la paire **`(issuer, sub)`**, jamais par l'e-mail seul. Un jeton d'un autre realm que celui de l'environnement est refusé.
+- **F-ID-3** : l'accès exige le groupe **`app:aiffel`**. La ferme est désignée par `farm:<farm_id>` dans `groups`. Le retrait du groupe (suspension) coupe l'accès sans supprimer l'identité.
+- **F-ID-4** : appairage Telegram en mode hébergé.
+  - Le lien d'appairage ouvre la connexion OIDC et lie le chat au `sub`. Seule cette première liaison passe par le web.
+  - La même connexion servira l'interface web (F-CAN-2).
+- **F-ID-5** : en **mode libre**, l'authentification locale reste le défaut. Aucune fonction n'est réservée à OIDC.
+- **F-ID-6** : aucune identité existante n'est importée (les comptes d'`app.aiffel.org` étaient des tests).
+
+### 10.4 Provisioning par billing (remplace ADR-10 §4.6)
+
+- **F-PRV-1** : Aiffel implémente le **contrat commun de provisioning v1**, déjà implémenté par Fourmy et Lyvre.
+  - Route : `POST /api/v1/provisioning/accounts`, idempotente sur `sub`, avec lecture, modification, usage, jeu d'exemple, export et suppression.
+  - Le jeton est un jeton client credentials Keycloak : `azp=billing-provisioning`, `aud=aiffel`, scope `provisioning:aiffel`.
+- **F-PRV-2** : chaque ferme a un état **`active` ou `suspended`** (suspendue : accès refusé, message d'abonnement), un `data_mode` (`empty`, `sample` ou `real`), des `options` et des `quotas`.
+- **F-PRV-3** : le provisioning transmet à Aiffel les **clés machine de la ferme** vers Fourmy (`fmy_…`, lecture et propositions) et Lyvre (`lyv_…`, lecture et brouillons). C'est le seul mode d'accès retenu (Q20). Aiffel les range chiffrées ; billing ne les garde pas.
+  - Le code d'appairage Telegram part dans l'e-mail de bienvenue de billing.
+  - Rotation et révocation à la résiliation : **Q21**.
+- **F-PRV-4** : `GET /health` renvoie `contract: 1` ; les compteurs d'usage sont agrégés, sans contenu.
+
+### 10.5 Environnements, domaines, exploitation
+
+- **F-ENV-1** : domaines.
+  - **`aiffel.ekylibre.farm`** (production payante) et **`aiffel.ekylibre-dev.com`** (staging).
+  - `demo.aiffel.org` (démo, hors billing et Keycloak) et `dev.aiffel.org` (testeurs).
+  - `aiffel.org` pour la vitrine du logiciel libre.
+  - **`app.aiffel.org` est retiré sans redirection**, après la migration du VPS Hostinger vers Eyona.
+- **F-ENV-2** : staging sur le modèle de Fourmy et Lyvre.
+  - Un seul `docker/compose.stack.yml`, `APP_ENVIRONMENT=staging|production` vérifié au démarrage, bandeau « Recette ».
+  - Promotion par `ek-promote` sans reconstruire l'image.
+  - En recette : essai de 30 jours sans paiement.
+- **F-ENV-3** : Docker Swarm piloté par Dokploy, avec ces contraintes :
+  - images tirées de `registry.ekylibre.farm` ;
+  - secrets Infisical par environnement ;
+  - accès à Fourmy, Lyvre et Keycloak par leurs noms publics en alias de `lan-relay` ;
+  - courrier par `smtp-out05` (SPF et DKIM d'`aiffel.org` à compléter) ;
+  - sauvegarde `ek-backup` (étiquette `ekylibre.backup=false` pour les bases jetables).
+- **F-ENV-4** : supervision. `GET /health` est sondé par blackbox (Prometheus, Alertmanager vers le bot d'alertes).
+- **F-ENV-5** : chaque environnement a ses propres clés S3, limitées à son préfixe. La démo ne doit plus partager les clés `S3_STGS_*`.
+
+### 10.6 Plateforme et support
+
+- **F-PLT-1** : règle de la plateforme, « toute app expose une API et un serveur MCP ».
+  - Pour Aiffel, au minimum un **MCP de diagnostic en lecture** : ferme provisionnée, connexions et leur état, derniers échecs d'outils, sans contenu de conversation.
+  - Il sert à Hermes (agent de support) et au support Zammad. Périmètre exact : **Q22**.
+- **F-PLT-2** : les événements de Fourmy (outbox CloudEvents) seront consommés quand ils seront exposés.
+  Ils serviront aux notifications proactives (proposition acceptée ou refusée, DAR, stock bas), besoin déjà noté au §6bis.
+
+### 10.7 Agent, démo et discours
+
+- **F-AGT-5** : **Duke** (icône de hibou) est **le nom de l'agent d'Aiffel** (décision Q19), dans le cœur comme dans la démo et l'offre hébergée.
+  - La persona passe de l'extension `aiffel-demo` à `runtime/agents/` dans le cœur.
+  - La démo ne garde que ce qui lui est propre (ferme fictive, budget, conversations publiques).
+  - Le nom du bot Telegram reste propre à chaque instance.
+- **F-AGT-6** : Duke **ne promet pas** ce que les logiciels ne font pas encore :
+  - déclaration PAC ;
+  - saisie hors ligne ;
+  - plan de fumure hors Nouvelle-Aquitaine ;
+  - élevage ;
+  - ETA ;
+  - marges côté Fourmy (elles existent dans Lyvre).
+  Il signale les données incohérentes plutôt que de les lisser (ex. stock négatif).
+- **F-AGT-7** : priorité réglementaire. Le **registre phyto électronique** devient obligatoire au 01/01/2027.
+  UC-1 (proposer l'intervention), puis la lecture `registre_phyto`, et UC-3 passent avant les autres cas d'usage.
+- **US-1 (révisée)** :
+  - Étant donné une ferme reliée à **Fourmy**, quand j'envoie un vocal décrivant un traitement, Aiffel affiche le récapitulatif et les contrôles de Fourmy.
+  - Duke dépose aussitôt la proposition dans Fourmy (sans bouton Valider) et me renvoie sa référence et ses alertes.
+    Si un contrôle est au rouge (dose, ZNT, DAR), il me le dit en premier.
+  - Quand l'exploitant l'accepte, la corrige ou la refuse dans Fourmy, Duke me le dit.
+
+### 10.7bis Écriture et validation (remplace F-ECR-1, F-ECR-2 et F-ECR-4)
+
+- **F-ECR-5** : **Aiffel n'écrit jamais en définitif dans un logiciel tiers.**
+  - Il ne dépose que des **propositions** (Fourmy) ou des **brouillons** (Lyvre), qu'un humain valide **dans le logiciel cible**.
+  - Il n'y a plus de bouton Valider ni de `PendingAction` dans Aiffel.
+  - `/droits` et `memberships.can_validate` disparaissent : seul le logiciel cible décide qui valide.
+- **F-ECR-6** : un outil d'écriture n'appelle qu'une **liste fermée** de points d'entrée « proposition ou brouillon ».
+  Un test bloquant remplace `test_no_code_path_from_the_agent_to_an_ekylibre_write` : aucun chemin de code ne mène à un autre point d'écriture.
+- **F-ECR-7** : chaque dépôt est journalisé dans `audit_log` : auteur, ferme, logiciel, référence de la proposition ou du brouillon, et état ultérieur.
+  F-ECR-3 (traçabilité) est maintenu.
+- **F-ECR-8** : un connecteur vers un logiciel **sans file de validation** (propriétaires, phase 4) n'a **pas d'outil d'écriture**.
+  Rouvrir ce point demandera une nouvelle décision : retour d'une validation dans Aiffel, ou partenariat avec l'éditeur.
+- **F-MEM-3** : la mémoire de la ferme (alias de parcelles, bouton « Retenir ») n'est pas une écriture dans un logiciel tiers. Son bouton de confirmation est maintenu.
+
+> **À réviser au moment de l'implémentation (T2)** :
+> - règles non négociables 1 et 6 du `CLAUDE.md` ;
+> - sections « Agent (A4) » et « Comptabilité » du `CLAUDE.md` ;
+> - ADR-04 (`docs/architecture/phase1.md`) : à remplacer par un nouvel ADR ;
+> - `aiffel/actions/`, les callbacks `act:*` et `rights:*` de `aiffel/channels/handlers.py`, `aiffel/rights.py` ;
+> - `tests/integration/test_validated_writes.py`.
+
+### 10.8 Questions
+
+Tranchées le 2026-12-08 :
+- ~~**Q17**~~ (double validation) : **option b**. Duke dépose la proposition directement ; la validation se fait dans Fourmy seulement. Le bouton Valider d'Aiffel est retiré (F-CON-13, F-ECR-5).
+- ~~**Q18**~~ (écriture dans Lyvre) : **oui, en brouillons** validés dans Lyvre (F-CON-17).
+- ~~**Q19**~~ (nom de l'agent) : **Duke** est le nom de l'agent d'Aiffel (F-AGT-5).
+- ~~**Q20**~~ (accès à Fourmy) : **clé par ferme** (`fmy_…`), sans OAuth (F-CON-12, F-PRV-3).
+
+Encore ouvertes :
+- **Q21** : rotation et révocation des clés machine par ferme à la résiliation ; qui les régénère ?
+- **Q22** : périmètre du MCP de diagnostic d'Aiffel (F-PLT-1), et Hermes y accède-t-il en production ?
+- **Q23** : numéro de l'ADR d'identité dans ce dépôt. Le document Drive propose un « ADR-11 » ; l'ADR du Drive est encore un brouillon, et sa topologie (un realm, deux instances) diffère de celle déployée (deux realms, une instance).
+- **Q24** : grille tarifaire du pack Aiffel + Fourmy + Lyvre : essai, puis paiement annuel avec frais d'installation, mais aucun prix n'est fixé.
+
+Questions anciennes tranchées depuis le 2026-10-24 :
+- **Q5** : AGPL-3.0 (#41, #42).
+- **Q6** : catalogue de fournisseurs validés par le banc, clé par ferme possible (`aiffel/providers/catalog.py`).
+- **Q9** : les outils d'agent de Lyvre sont stables (lots AK1–AK4, 08/11). Le contrat est tenu par l'équipe Lyvre (`doc/api_mcp.md`).
+- **Q4** : partiellement tranchée. Abonnement en pack, porté par `ekylibre-billing` et payé par Stancer ; les prix restent ouverts (Q24).
