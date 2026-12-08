@@ -7,9 +7,9 @@ from datetime import timedelta
 import anthropic
 import httpx
 from pydantic import SecretStr
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from aiffel.actions.service import ActionService
 from aiffel.channels.base import InboundMessage, OutboundMessage
 from aiffel.channels.dispatcher import Dispatcher
 from aiffel.channels.fourmy_menu import FourmyMenu
@@ -21,10 +21,12 @@ from aiffel.connectors.lexicon.client import LexiconClient
 from aiffel.connectors.plantnet.client import PlantNetClient
 from aiffel.db.models import ChannelIdentity
 from aiffel.db.session import global_session, make_engine, make_sessionmaker
+from aiffel.deposits import TRACK_EVERY, DepositService, DepositTracker
 from aiffel.extensions import (
     CoreServices,
     Extension,
     Notify,
+    Periodic,
     context_lines,
     credit_policy,
     load_extensions,
@@ -45,9 +47,8 @@ from aiffel.orchestrator.llm import AnthropicProvider, Effort, LLMProvider
 from aiffel.orchestrator.runtime import AgentRuntime
 from aiffel.pairing import PairingResult, PairingService
 from aiffel.providers.openrouter import OpenRouterProvider
-from aiffel.rights import RightsService
 from aiffel.settings import Settings, get_settings
-from aiffel.tools.catalog import phase1_tools, propose_tools
+from aiffel.tools.catalog import phase1_tools
 from aiffel.tools.registry import ToolGateway
 from aiffel.vault import Keyring, SecretValue
 from aiffel.voice import VoiceService, WhisperTranscriber
@@ -76,7 +77,7 @@ class Services:
     pairing: PairingService
     farms: FarmContextService
     lexicon: LexiconClient
-    actions: ActionService
+    deposits: DepositService
     orchestrator: Orchestrator | None
     voice: VoiceService | None = None
     llm: FarmLLMService | None = None
@@ -93,13 +94,11 @@ class Services:
             self.farms,
             self.settings.public_base_url,
             assistant,
-            self.actions,
-            self.voice,
-            self.llm,
-            self.extensions,
-            self.memory,
-            RightsService(self.sessions),
-            LyvreMenu(self.pairing, self.lyvre, self.settings.public_base_url)
+            voice=self.voice,
+            llm=self.llm,
+            extensions=self.extensions,
+            memory=self.memory,
+            lyvre=LyvreMenu(self.pairing, self.lyvre, self.settings.public_base_url)
             if self.lyvre is not None
             else None,
             fourmy=FourmyMenu(self.pairing, self.fourmy, self.settings.public_base_url)
@@ -118,6 +117,14 @@ class Services:
 
     def worker(self) -> Worker:
         periodic = [task for extension in self.extensions for task in extension.periodic]
+        if self.fourmy is not None:
+            # Suivi des propositions déposées dans Fourmy (ADR-12) : décision → message à l'auteur.
+            tracker = DepositTracker(self.sessions, self.fourmy, self.notify_user)
+
+            async def track() -> None:
+                await tracker.run()
+
+            periodic.append(Periodic("deposits", TRACK_EVERY, track))
         return Worker(self.dispatcher(), self.telegram, periodic)
 
     async def notify(self, identity_id: uuid.UUID, text: str) -> None:
@@ -125,6 +132,21 @@ class Services:
         await _notifier(self.sessions, self.identities, self.telegram)(
             identity_id, OutboundMessage(text=text)
         )
+
+    async def notify_user(self, user_id: uuid.UUID, message: OutboundMessage) -> None:
+        """Message proactif à une personne, sur chacun de ses comptes de messagerie."""
+        async with global_session(self.sessions) as session:
+            identities = list(
+                await session.scalars(
+                    select(ChannelIdentity).where(
+                        ChannelIdentity.user_id == user_id, ChannelIdentity.channel == "telegram"
+                    )
+                )
+            )
+        for identity in identities:
+            chat_id = self.identities.external_id(identity)
+            if chat_id:
+                await self.telegram.send(chat_id, message)
 
     async def notify_paired(self, result: PairingResult) -> None:
         """Confirme le raccordement sur Telegram (meilleur effort)."""
@@ -205,7 +227,7 @@ def build_services(settings: Settings | None = None) -> Services:
     lexicon = LexiconClient(settings.lexicon_mcp_url)
     lyvre = LyvreService(sessions, keyring, http, settings.lyvre_allowed_domains)
     fourmy = FourmyService(sessions, keyring, settings.fourmy_allowed_domains)
-    actions = ActionService(sessions)
+    deposits = DepositService(sessions)
     memory = MemoryService(sessions)
     telegram = TelegramClient(SecretValue(bot_token))
     identities = IdentityService(SecretValue(hash_salt), keyring)
@@ -249,14 +271,14 @@ def build_services(settings: Settings | None = None) -> Services:
         farms,
         make_provider(settings),
         ToolGateway(
-            [*phase1_tools(), *propose_tools(), *(t for e in extensions for t in e.tools)],
+            [*phase1_tools(), *(t for e in extensions for t in e.tools)],
             on_tool_call=on_tool_call(extensions),
         ),
         AgentRuntime.load(overlays=runtime_overlays(extensions)),
         lexicon=lexicon,
         max_iterations=settings.agent_max_iterations,
         model_label=f"{settings.llm_provider}:{settings.llm_model}",
-        actions=actions,
+        deposits=deposits,
         llm=llm,
         on_usage=on_usage(extensions),
         on_turn=on_turn(extensions),
@@ -303,7 +325,7 @@ def build_services(settings: Settings | None = None) -> Services:
         pairing=pairing,
         farms=farms,
         lexicon=lexicon,
-        actions=actions,
+        deposits=deposits,
         orchestrator=orchestrator,
         voice=voice,
         llm=llm,

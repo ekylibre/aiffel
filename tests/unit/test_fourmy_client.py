@@ -37,8 +37,8 @@ async def test_writes_are_refused_before_the_network() -> None:
         raise AssertionError("aucun appel réseau attendu")
 
     client = FourmyMcp(FOURMY_URL, SecretValue(FOURMY_KEY), http_factory=no_network)
-    assert "proposer_intervention" not in CALLABLE_TOOLS  # ouvert au lot F3 (ADR-12)
-    for name in ("proposer_intervention", "supprimer_parcelle"):
+    assert "proposer_intervention" in CALLABLE_TOOLS  # dépôt de la liste fermée (ADR-12)
+    for name in ("supprimer_parcelle", "creer_intervention", "valider_proposition"):
         with pytest.raises(FourmyError, match="non autorisé"):
             await client.call(name, {})
 
@@ -103,7 +103,7 @@ async def test_account_tells_whether_the_key_can_propose() -> None:
         async with fake.running():
             account = await _client(fake).account()
         assert account.can_propose is can_propose
-        assert "proposer_intervention" not in account.tools  # appelable au lot F3 seulement
+        assert ("proposer_intervention" in account.tools) is can_propose
 
 
 async def test_refused_key_is_an_auth_error_without_the_key() -> None:

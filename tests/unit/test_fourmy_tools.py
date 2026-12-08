@@ -35,12 +35,16 @@ def _ctx(fourmy: Recorder | None, tools: set[str], role: str = "worker") -> Tool
     )
 
 
-def test_only_reads_are_exposed_without_farm_listing_nor_proposals() -> None:
-    names = {t.name for t in fourmy_tools()}
+def test_reads_and_the_single_deposit_are_exposed_without_farm_listing() -> None:
+    tools = {t.name: t for t in fourmy_tools()}
+    names = set(tools)
     assert {"fourmy_parcelles", "fourmy_stock", "fourmy_chai", "fourmy_registre_phyto"} <= names
-    assert not names & {"fourmy_fermes", "fourmy_proposer_intervention"}
-    assert "fourmy_etat_propositions" not in names  # arrive avec le dépôt direct (F3)
-    assert all(t.access == "read" and t.requires == "fourmy" for t in fourmy_tools())
+    assert {"fourmy_etat_propositions", "fourmy_proposer_intervention"} <= names
+    assert "fourmy_fermes" not in names
+    propose = tools.pop("fourmy_proposer_intervention")
+    assert (propose.access, propose.deposit) == ("propose", ("fourmy", "proposer_intervention"))
+    assert all(t.access == "read" and t.deposit is None for t in tools.values())
+    assert all(t.requires == "fourmy" for t in fourmy_tools())
     assert names <= {t.name for t in phase1_tools()}
 
 

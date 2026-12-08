@@ -205,7 +205,7 @@ async def test_invited_worker_joins_once(
         member = (
             await session.scalars(select(Membership).where(Membership.user_id == worker.user_id))
         ).one()
-        assert (member.role, member.can_validate) == ("worker", False)
+        assert member.role == "worker"
         invited = (
             await session.scalars(select(AuditLog).where(AuditLog.action == "member.invited"))
         ).one()

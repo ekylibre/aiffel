@@ -288,9 +288,7 @@ class PairingService:
                     # Phase 1 : une ferme par compte (FarmContextService.farm_of).
                     raise PairingError("Ce compte Telegram est déjà relié à une autre ferme.")
             user_id = await self._pair_identity(session, identity_id, "Salarié")
-            session.add(
-                Membership(farm_id=farm_id, user_id=user_id, role="worker", can_validate=False)
-            )
+            session.add(Membership(farm_id=farm_id, user_id=user_id, role="worker"))
             inviter = await session.get(ChannelIdentity, invite.channel_identity_id)
             await audit.append(
                 session,
@@ -426,16 +424,9 @@ class PairingService:
             select(Membership).where(Membership.farm_id == farm_id, Membership.user_id == user_id)
         )
         if membership is None:
-            session.add(
-                Membership(
-                    farm_id=farm_id, user_id=user_id, role=role, can_validate=role == "owner"
-                )
-            )
+            session.add(Membership(farm_id=farm_id, user_id=user_id, role=role))
         else:
             membership.role = role
-            if role == "owner":
-                # Un salarié devenu administrateur dans Ekylibre valide comme l'exploitant.
-                membership.can_validate = True
         await session.flush()
 
     @staticmethod

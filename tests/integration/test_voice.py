@@ -78,7 +78,7 @@ async def env(app_sessions: Sessions, keyring: Keyring) -> dict[str, Any]:
         usage.append(event)
 
     voice = VoiceService(app_sessions, fetch, transcriber, max_seconds=60, on_usage=on_usage)
-    farm = FarmRef(farm_id, "Ferme vocale", "owner", True)
+    farm = FarmRef(farm_id, "Ferme vocale", "owner")
     handlers = Handlers(
         PairingService(app_sessions, keyring, httpx.AsyncClient(), timedelta(minutes=15)),
         FakeFarms(farm),  # type: ignore[arg-type]

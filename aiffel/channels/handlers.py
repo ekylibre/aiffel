@@ -4,7 +4,6 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
-from aiffel.actions.service import ActionService, Outcome, parse_callback
 from aiffel.channels.base import Button, InboundKind, InboundMessage, OutboundMessage
 from aiffel.channels.dispatcher import UNSUPPORTED, WELCOME, Caller
 from aiffel.channels.fourmy_menu import FourmyMenu
@@ -18,15 +17,12 @@ from aiffel.memory import CALLBACK_PREFIX as MEMORY_PREFIX
 from aiffel.memory import FarmMemoryError, MemoryService
 from aiffel.pairing import PURPOSE_LLM_KEY, PairingError, PairingResult, PairingService
 from aiffel.providers.catalog import CHOICES, PROVIDERS, ProviderName
-from aiffel.rights import CALLBACK_PREFIX as RIGHTS_PREFIX
-from aiffel.rights import RightsError, RightsService
 from aiffel.voice import VoiceService
 
 HELP_LINES = (
     "• /ferme : votre ferme et ses parcelles",
     "• /modele : le modèle d'IA de la ferme (et votre propre clé)",
     "• /memoire : ce que je retiens de votre ferme (noms usuels des parcelles)",
-    "• /droits : qui peut valider les enregistrements dans Ekylibre",
     "• /fourmy : la clé Fourmy de la ferme (exploitant)",
     "• /inviter : inviter un salarié de la ferme (exploitant)",
     "• /lyvre : raccorder la comptabilité Lyvre de la ferme (exploitant)",
@@ -79,12 +75,10 @@ class Handlers:
     farms: FarmContextService
     public_base_url: str
     assistant: Assistant = placeholder_assistant
-    actions: ActionService | None = None
     voice: VoiceService | None = None
     llm: FarmLLMService | None = None
     extensions: list[Extension] = field(default_factory=list)
     memory: MemoryService | None = None
-    rights: RightsService | None = None
     lyvre: LyvreMenu | None = None
     fourmy: FourmyMenu | None = None
     # Nom du bot Telegram, pour les liens d'invitation (``getMe``).
@@ -157,8 +151,6 @@ class Handlers:
                 return await self._llm_menu(self.llm, farm)
             if message.command in ("memoire", "mémoire", "memory") and self.memory is not None:
                 return await self._memory_list(self.memory, farm)
-            if message.command == "droits" and self.rights is not None:
-                return await self._rights_menu(self.rights, caller, farm)
             if message.command == "lyvre" and self.lyvre is not None:
                 return await self.lyvre.command(caller, farm)
             if message.command == "fourmy" and self.fourmy is not None:
@@ -257,92 +249,11 @@ class Handlers:
         data = message.callback_data or ""
         if data.startswith(f"{MEMORY_PREFIX}:") and self.memory is not None:
             return await self._memory_callback(self.memory, caller, farm, data)
-        if data.startswith(f"{RIGHTS_PREFIX}:") and self.rights is not None:
-            return await self._rights_callback(self.rights, caller, farm, data)
         if data.startswith(f"{LYVRE_PREFIX}:") and self.lyvre is not None:
             return await self.lyvre.callback(caller, farm, data)
         if (callback := self._extension_callback(message.callback_data)) is not None:
             return await callback(caller, farm, message)
-        parsed = parse_callback(message.callback_data)
-        if parsed is None or self.actions is None or caller.user_id is None:
-            return [OutboundMessage(text="Ce bouton n'est plus valable.")]
-        if parsed.verb == "c":
-            return [
-                OutboundMessage(
-                    text="D'accord. Dites-moi ce qu'il faut corriger "
-                    "(date, parcelle, produit, dose…)."
-                )
-            ]
-        if parsed.verb == "x":
-            cancelled = await self.actions.cancel(farm.farm_id, caller.user_id, parsed)
-            return [OutboundMessage(text=cancelled.text)]
-
-        access = await self.farms.ekylibre(farm, caller.user_id)
-        if access is None or access.client is None:
-            return [OutboundMessage(text=RECONNECT)]
-        outcome: Outcome = await self.actions.validate(
-            farm.farm_id, caller.user_id, parsed, access.client.create_intervention
-        )
-        if not outcome.ok and "reconnecter" in outcome.text:
-            await self.farms.mark_needs_reconnect(farm, access.connection_id, caller.user_id)
-        if outcome.ok and outcome.external_ref:
-            link = f"{access.client.instance.base_url}/backend/interventions/{outcome.external_ref}"
-            return [
-                OutboundMessage(
-                    text=outcome.text, buttons=[[Button(label="Voir dans Ekylibre", url=link)]]
-                )
-            ]
-        return [OutboundMessage(text=outcome.text)]
-
-    async def _rights_menu(
-        self, rights: RightsService, caller: Caller, farm: FarmRef
-    ) -> list[OutboundMessage]:
-        members = await rights.members(farm.farm_id)
-        if farm.role != "owner":
-            me = next((m for m in members if m.user_id == caller.user_id), None)
-            allowed = me is not None and me.can_validate
-            return [
-                OutboundMessage(
-                    text=(
-                        "Vous pouvez valider les enregistrements dans Ekylibre."
-                        if allowed
-                        else "Vous proposez les enregistrements ; l'exploitant les valide."
-                    )
-                    + " L'exploitant règle ces droits avec /droits."
-                )
-            ]
-        lines = ["👥 Qui peut valider les enregistrements dans Ekylibre :"]
-        buttons: list[list[Button]] = []
-        for member in members:
-            if member.role == "owner":
-                lines.append(f"• {member.name} (exploitant) : valide toujours")
-                continue
-            state = "peut valider" if member.can_validate else "propose seulement"
-            lines.append(f"• {member.name} (salarié) : {state}")
-            label = (
-                f"Retirer à {member.name} le droit de valider"
-                if member.can_validate
-                else f"Autoriser {member.name} à valider"
-            )
-            data = f"{RIGHTS_PREFIX}:t:{member.membership_id}"
-            buttons.append([Button(label=label[:64], data=data)])
-        if not buttons:
-            lines.append("\nAucun salarié n'est encore relié à la ferme.")
-        return [OutboundMessage(text="\n".join(lines), buttons=buttons)]
-
-    async def _rights_callback(
-        self, rights: RightsService, caller: Caller, farm: FarmRef, data: str
-    ) -> list[OutboundMessage]:
-        parts = data.split(":")
-        if caller.user_id is None or len(parts) != 3 or parts[1] != "t":
-            return [OutboundMessage(text="Ce bouton n'est plus valable.")]
-        try:
-            text = await rights.toggle(farm.farm_id, caller.user_id, uuid.UUID(parts[2]))
-        except ValueError:
-            text = "Ce bouton n'est plus valable."
-        except RightsError as exc:
-            text = str(exc)
-        return [OutboundMessage(text=text)]
+        return [OutboundMessage(text="Ce bouton n'est plus valable.")]
 
     async def _memory_list(self, memory: MemoryService, farm: FarmRef) -> list[OutboundMessage]:
         facts = await memory.facts(farm.farm_id)

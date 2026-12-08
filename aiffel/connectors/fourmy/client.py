@@ -39,6 +39,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared._httpx_utils import create_mcp_http_client
 from mcp.shared.exceptions import MCPError
 
+from aiffel.tools.deposits import deposit_tools
 from aiffel.vault import SecretValue
 
 log = structlog.get_logger()
@@ -47,8 +48,8 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = json.loads(
     (Path(__file__).resolve().parent / "tool_schemas.json").read_text(encoding="utf-8")
 )
 READ_TOOLS: Final = frozenset(n for n, s in TOOL_SCHEMAS.items() if s.get("read_only"))
-# Dépôts autorisés (propositions validées dans Fourmy, ADR-12) : ouverts au lot F3.
-DEPOSIT_TOOLS: Final[frozenset[str]] = frozenset()
+# Dépôts autorisés (propositions validées dans Fourmy, ADR-12) : liste fermée commune.
+DEPOSIT_TOOLS: Final = deposit_tools("fourmy")
 CALLABLE_TOOLS: Final = READ_TOOLS | DEPOSIT_TOOLS
 KEY_PREFIX = "fmy_"
 PROPOSE_TOOL = "proposer_intervention"
@@ -177,6 +178,9 @@ class FourmyMcp:
         try:
             return await self._session(name, lambda s: self._call_tool(s, name, arguments))
         except FourmyRateLimited:
+            if name in DEPOSIT_TOOLS:
+                # Jamais de nouvel essai automatique d'un dépôt (risque R3 : proposition en double).
+                raise
             await asyncio.sleep(RATE_LIMIT_WAIT)
             return await self._session(name, lambda s: self._call_tool(s, name, arguments))
 

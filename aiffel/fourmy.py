@@ -18,6 +18,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aiffel.connectors.fourmy.client import (
+    DEPOSIT_TOOLS,
     KEY_PREFIX,
     FourmyAccount,
     FourmyError,
@@ -80,7 +81,8 @@ class FourmyService:
             account = await self.client(url, key).account()
         except FourmyError as exc:
             raise FourmyConnectError(str(exc)) from None
-        if not account.tools:
+        # Suivre ou déposer des propositions ne suffit pas : il faut au moins un module lu.
+        if not account.tools - DEPOSIT_TOOLS - {"etat_propositions"}:
             raise FourmyConnectError(
                 "Cette clé n'ouvre aucun module lisible par Aiffel : ouvrez au moins le "
                 "Parcellaire en lecture dans Fourmy (Ma ferme, puis Accès externes)."

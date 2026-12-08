@@ -35,7 +35,7 @@ from aiffel.settings import Settings
 from aiffel.tools.catalog import phase1_tools
 from aiffel.tools.registry import ToolContext, ToolGateway
 from aiffel.vault import SecretValue
-from tests.eval.golden import RecordingGateway, cost
+from tests.eval.common import RecordingGateway, cost
 from tests.fakes import LYVRE_KEY, FakeLyvre
 
 REPORTS = Path(__file__).resolve().parent / "reports"

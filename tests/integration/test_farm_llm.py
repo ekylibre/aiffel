@@ -120,7 +120,7 @@ def _caller(result: PairingResult) -> Caller:
 
 
 def _farm(result: PairingResult) -> FarmRef:
-    return FarmRef(result.farm_id, result.farm_name, result.role, result.role == "owner")
+    return FarmRef(result.farm_id, result.farm_name, result.role)
 
 
 def _msg(**fields: Any) -> InboundMessage:

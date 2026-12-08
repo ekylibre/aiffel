@@ -9,7 +9,7 @@ from aiffel_demo.golden import Case, judge, load_cases
 from aiffel_demo.lyvre import lyvre_demo_tools
 
 from aiffel.orchestrator.runtime import AgentRuntime
-from aiffel.tools.catalog import phase1_tools, propose_tools
+from aiffel.tools.catalog import phase1_tools
 
 
 async def _none(*_: object) -> uuid.UUID | None:
@@ -19,7 +19,6 @@ async def _none(*_: object) -> uuid.UUID | None:
 def _tool_names() -> set[str]:
     specs = [
         *phase1_tools(),
-        *propose_tools(),
         *fourmy_tools(_none, _none),  # type: ignore[arg-type]
         *lyvre_demo_tools(_none, _none),  # type: ignore[arg-type]
     ]
