@@ -257,6 +257,8 @@ Règles :
 
 ## 11. Lots de réalisation (pour `/sc:workflow`)
 
+> Plan détaillé : [`../../claudedocs/workflow_t2_fourmy_duke.md`](../../claudedocs/workflow_t2_fourmy_duke.md).
+
 | Lot | Contenu | Dépend de | Durée |
 |---|---|---|---|
 | **F1** | Connecteur Fourmy dans le cœur (client, instantané, service, outils de lecture, faux MCP) ; `ToolContext.fourmy` | — | 1,5 j |
