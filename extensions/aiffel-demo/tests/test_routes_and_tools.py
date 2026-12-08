@@ -75,3 +75,28 @@ async def test_demo_lyvre_tools_replace_the_core_ones_for_visitors() -> None:
     worker.farm_id = uuid.uuid4()
     other = await gateway.execute(worker, "lyvre_get_context", {})
     assert other.is_error and "démonstration" in other.content
+
+
+async def test_the_demo_has_no_lyvre_draft() -> None:
+    """F5 : la démo lit la compta ; aucun brouillon, ni par ses outils ni par ceux du cœur."""
+    from aiffel.connectors.lyvre.client import DRAFT_TOOLS, READ_TOOLS
+
+    async def lyvre(name: str, args: dict[str, Any]) -> Any:
+        return {}
+
+    async def demo() -> uuid.UUID:
+        return DEMO
+
+    names = {t.name.removeprefix("lyvre_") for t in lyvre_demo_tools(lyvre, demo)}
+    assert names == READ_TOOLS and not names & DRAFT_TOOLS
+    gateway = ToolGateway([*phase1_tools(), *lyvre_demo_tools(lyvre, demo)])
+    visitor = ToolContext(
+        farm_id=DEMO,
+        farm_name="GAEC JOULIN",
+        role="worker",
+        user_id=uuid.uuid4(),
+        today=date(2026, 12, 3),
+        photos=[b"\xff\xd8x"],
+    )
+    available = {t.name for t in gateway.available(visitor)}
+    assert not {n for n in available if "create" in n or "attach" in n or "joindre" in n}

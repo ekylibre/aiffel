@@ -1,9 +1,10 @@
-"""Raccordement d'une ferme à Lyvre (comptabilité, paie) en lecture seule (T4, ADR-10).
+"""Raccordement d'une ferme à Lyvre (comptabilité, paie) : lecture et brouillons (T4, F5).
 
 - Une connexion par ferme (``connections.connector = 'lyvre'``), enregistrée par un exploitant
   depuis la page ``/lyvre`` : adresse de l'installation et clé ``lyv_…`` créée dans Lyvre.
 - La clé est vérifiée chez Lyvre, puis chiffrée dans le coffre ; ``scopes`` garde les domaines
-  qu'elle lit (relevés à la connexion) et ``tenant`` le nom de la structure.
+  qu'elle lit et ceux où elle dépose des brouillons (``read:<d>``, ``write:<d>``, relevés à la
+  connexion) et ``tenant`` le nom de la structure.
 - Les outils Lyvre ne sont proposés qu'aux exploitants : les données comptables ne sont pas
   ouvertes aux salariés.
 - Une clé refusée pendant un tour (401) passe la connexion en ``needs_reconnect``.
@@ -30,6 +31,20 @@ SECRET_API_KEY = "lyvre_api_key"  # noqa: S105 (nom du type de secret)
 KEY_PREFIX = "lyv_"
 
 
+def to_scopes(reads: frozenset[str], writes: frozenset[str]) -> list[str]:
+    return sorted([*(f"read:{d}" for d in reads), *(f"write:{d}" for d in writes)])
+
+
+def from_scopes(scopes: list[str] | None) -> tuple[frozenset[str], frozenset[str]]:
+    """Domaines lus et écrits ; un domaine nu (avant F5) est une lecture."""
+    reads: set[str] = set()
+    writes: set[str] = set()
+    for scope in scopes or ():
+        kind, _, domain = scope.rpartition(":")
+        (writes if kind == "write" else reads).add(domain)
+    return frozenset(reads), frozenset(writes)
+
+
 class LyvreConnectError(Exception):
     """Message destiné à l'exploitant, sans la clé."""
 
@@ -41,6 +56,7 @@ class LyvreStatus:
     base_url: str
     structure: str | None
     reads: frozenset[str]
+    writes: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -49,6 +65,8 @@ class LyvreAccess:
     client: LyvreClient
     structure: str | None
     reads: frozenset[str]
+    # Domaines où la clé dépose des brouillons (à vérifier dans Lyvre).
+    writes: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -83,7 +101,8 @@ class LyvreService:
                 connection = Connection(farm_id=farm_id, user_id=user_id, connector=CONNECTOR)
                 session.add(connection)
             connection.user_id, connection.base_url = user_id, url
-            connection.tenant, connection.scopes = account.structure, sorted(account.reads)
+            connection.tenant = account.structure
+            connection.scopes = to_scopes(account.reads, account.writes)
             connection.status = "active"
             await session.flush()
             store = SecretStore(self.keyring)
@@ -94,7 +113,7 @@ class LyvreService:
                 "connection.created",
                 actor_user_id=user_id,
                 target=f"{CONNECTOR}:{account.structure}",
-                details={"reads": sorted(account.reads), "writes_ignored": bool(account.writes)},
+                details={"reads": sorted(account.reads), "writes": sorted(account.writes)},
             )
         return account
 
@@ -108,7 +127,7 @@ class LyvreService:
             connection.status,
             connection.base_url,
             connection.tenant,
-            frozenset(connection.scopes or ()),
+            *from_scopes(connection.scopes),
         )
 
     async def access(self, farm_id: uuid.UUID) -> LyvreAccess | None:
@@ -126,7 +145,7 @@ class LyvreService:
                 connection.id,
                 LyvreClient(self.http, connection.base_url, key),
                 connection.tenant,
-                frozenset(connection.scopes or ()),
+                *from_scopes(connection.scopes),
             )
 
     async def disconnect(self, farm_id: uuid.UUID, user_id: uuid.UUID) -> bool:

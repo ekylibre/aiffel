@@ -32,7 +32,11 @@ MAX_RESULT_CHARS = 20_000
 TOOL_TIMEOUT_S = 30.0
 Role = Literal["owner", "worker"]
 # « farm_data » : une source des données de la ferme, Fourmy ou (jusqu'au lot F6) Ekylibre.
-Requirement = Literal["ekylibre", "fourmy", "farm_data", "lexicon", "plantnet", "lyvre"]
+# « lyvre_write » : domaine ouvert en écriture (brouillons) ; « lyvre_photo » : de plus, une photo
+# dans le message.
+Requirement = Literal[
+    "ekylibre", "fourmy", "farm_data", "lexicon", "plantnet", "lyvre", "lyvre_write", "lyvre_photo"
+]
 
 
 class ToolFailure(Exception):
@@ -50,6 +54,8 @@ class LexiconLike(Protocol):
 class LyvreLike(Protocol):
     async def call(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]: ...
 
+    async def upload_file(self, body: bytes, filename: str, mime: str) -> dict[str, Any]: ...
+
 
 class FourmyLike(Protocol):
     async def call(self, name: str, arguments: dict[str, Any]) -> Any: ...
@@ -64,6 +70,9 @@ class DepositRecorder(Protocol):
         kind: str,
         external_ref: str,
         summary: str,
+        *,
+        deposit_id: uuid.UUID | None = None,
+        status: str = "pending",
     ) -> None: ...
 
 
@@ -102,6 +111,8 @@ class ToolContext:
     # Lyvre (comptabilité) : client de la ferme, exploitants seulement, et domaines que sa clé lit.
     lyvre: LyvreLike | None = None
     lyvre_domains: frozenset[str] = frozenset()
+    # Domaines où la clé Lyvre dépose des brouillons (à vérifier dans Lyvre).
+    lyvre_write_domains: frozenset[str] = frozenset()
     # Clé Lyvre refusée pendant le tour : connexion à refaire après la réponse.
     lyvre_refused: bool = False
     # Fourmy (gestion de la ferme) : client de la ferme et outils que Fourmy expose à sa clé.
@@ -117,6 +128,9 @@ class ToolContext:
         if requirement == "lyvre":
             open_domain = domain in (None, "*") or domain in self.lyvre_domains
             return self.lyvre is not None and open_domain
+        if requirement in ("lyvre_write", "lyvre_photo"):
+            photo = requirement == "lyvre_write" or bool(self.photos)
+            return self.lyvre is not None and domain in self.lyvre_write_domains and photo
         if requirement == "fourmy":
             open_tool = domain is None or domain in self.fourmy_tools
             return self.fourmy is not None and open_tool

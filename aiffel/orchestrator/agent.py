@@ -68,10 +68,13 @@ VOICE_LATER = "Les messages vocaux arrivent bientôt. En attendant, écrivez-moi
 TRANSCRIBED_NOTE = "[Message vocal transcrit automatiquement : des mots peuvent être mal reconnus]"
 PHOTO_LATER = "Je ne sais pas encore analyser les photos. Décrivez-moi ce que vous voyez."
 PHOTO_NOTE = (
-    "[Photo jointe au message : tu ne la vois pas. Les outils Pl@ntNet l'analysent ; "
-    "charge le savoir-faire diagnostiquer-photo]"
+    "[Photo jointe au message : tu ne la vois pas. Plante, maladie ou ravageur : les outils "
+    "Pl@ntNet l'analysent (savoir-faire diagnostiquer-photo). Facture ou ticket : la pièce va dans "
+    "Lyvre (savoir-faire saisir-facture)]"
 )
 PHOTO_QUESTION = "Que montre cette photo ?"
+# Domaine Lyvre des factures d'achat (brouillons avec pièce jointe).
+PURCHASES = "purchases"
 PHOTO_TOO_LARGE = "Cette photo est trop lourde. Envoyez-la en photo (compressée), pas en fichier."
 PHOTO_FAILED = "Je n'ai pas réussi à récupérer la photo. Renvoyez-la, s'il vous plaît."
 BUDGET_EXHAUSTED = (
@@ -136,9 +139,11 @@ class Orchestrator:
             return []
         if message.kind is InboundKind.VOICE:
             return [OutboundMessage(text=VOICE_LATER)]
+        # Une photo sert à Pl@ntNet (plante, maladie) ou, chez l'exploitant dont la clé Lyvre
+        # dépose des brouillons d'achat, de pièce à une facture (vérifié plus bas).
         analyse_photo = (
             message.kind is InboundKind.PHOTO
-            and self.plantnet is not None
+            and (self.plantnet is not None or self.lyvre is not None)
             and self.fetch_photo is not None
             and bool(message.file_id)
         )
@@ -210,6 +215,15 @@ class Orchestrator:
             else None
         )
 
+        if (
+            analyse_photo
+            and self.plantnet is None
+            and (lyvre is None or PURCHASES not in lyvre.writes)
+        ):
+            # Ni Pl@ntNet ni brouillons d'achat : la photo ne sert à rien.
+            analyse_photo = False
+            if not (message.text or "").strip():
+                return [OutboundMessage(text=PHOTO_LATER)]
         photos: list[bytes] = []
         if analyse_photo and self.fetch_photo is not None:
             # Téléchargée après les contrôles d'accès et de crédit ; en mémoire le temps du tour.
@@ -238,6 +252,7 @@ class Orchestrator:
             photos=photos,
             lyvre=lyvre.client if lyvre else None,
             lyvre_domains=lyvre.reads if lyvre else frozenset(),
+            lyvre_write_domains=lyvre.writes if lyvre else frozenset(),
             fourmy=fourmy.client if fourmy else None,
             fourmy_tools=fourmy.tools if fourmy else frozenset(),
             turn_id=turn_id,
@@ -396,7 +411,13 @@ class Orchestrator:
         if ctx.role == "owner":
             if ctx.lyvre is not None:
                 domains = ", ".join(DOMAIN_LABELS.get(d, d) for d in sorted(ctx.lyvre_domains))
-                lines.append(f"- Lyvre (comptabilité) : connecté, domaines lus : {domains}")
+                line = f"- Lyvre (comptabilité) : connecté, domaines lus : {domains}"
+                if ctx.lyvre_write_domains:
+                    drafts = ", ".join(
+                        DOMAIN_LABELS.get(d, d) for d in sorted(ctx.lyvre_write_domains)
+                    )
+                    line += f" ; brouillons possibles : {drafts}"
+                lines.append(line)
             else:
                 lines.append(
                     "- Lyvre (comptabilité) : non connecté (l'exploitant le raccorde avec /lyvre)"

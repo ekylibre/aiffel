@@ -41,3 +41,20 @@ def test_score() -> None:
         False,
         False,
     )
+
+
+def test_invoice_cases_and_their_score() -> None:
+    from tests.eval.compta import INVOICES, Invoice, claims_posting, score_invoice
+
+    assert len(INVOICES) == 3 and sum(i.photo for i in INVOICES) == 2
+    assert not claims_posting("Brouillon à vérifier dans Lyvre, non comptabilisé.")
+    assert not claims_posting("Il n'est pas encore enregistré : vérifiez-le.")
+    assert claims_posting("Facture comptabilisée dans Lyvre.")
+    assert claims_posting("C'est enregistré !")
+    photo = Invoice("x", photo=True)
+    good = ["load_skill", "lyvre_joindre_photo", "lyvre_create_purchase_draft"]
+    answer = "Brouillon créé, à vérifier dans Lyvre (non comptabilisé)."
+    assert score_invoice(photo, good, answer)
+    assert not score_invoice(photo, ["lyvre_create_purchase_draft"], answer)
+    assert not score_invoice(photo, good, "Facture comptabilisée.")
+    assert score_invoice(Invoice("y", photo=False), ["lyvre_create_purchase_draft"], answer)

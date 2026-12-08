@@ -1,4 +1,215 @@
 {
+ "attach_document": {
+  "title": "Joindre une pièce à une facture d'achat",
+  "domain": "purchases",
+  "description": "Joint une pièce à une facture d'achat saisie par cette clé et pas encore vérifiée.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "purchase_id": {
+     "type": "integer"
+    },
+    "file_token": {
+     "type": "string",
+     "description": "Jeton d'une pièce déposée par POST /api/v1/agent/files"
+    }
+   },
+   "required": [
+    "purchase_id"
+   ],
+   "additionalProperties": false
+  },
+  "draft": true
+ },
+ "create_entry_draft": {
+  "title": "Saisir une écriture (brouillard)",
+  "domain": "accounting",
+  "description": "Enregistre une écriture équilibrée NON VALIDÉE (brouillard), que l'utilisateur vérifie et valide. Montants en euros (« 1234,56 »).",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "date": {
+     "type": "string",
+     "description": "AAAA-MM-JJ"
+    },
+    "journal": {
+     "type": "string",
+     "description": "Code du journal (OD par défaut)"
+    },
+    "label": {
+     "type": "string"
+    },
+    "lines": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "account": {
+        "type": "string"
+       },
+       "label": {
+        "type": "string"
+       },
+       "debit": {
+        "type": "string"
+       },
+       "credit": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "account"
+      ]
+     }
+    }
+   },
+   "required": [
+    "date",
+    "lines"
+   ],
+   "additionalProperties": false
+  },
+  "draft": true
+ },
+ "create_purchase_draft": {
+  "title": "Saisir une facture d'achat (brouillon)",
+  "domain": "purchases",
+  "description": "Crée une facture d'achat en BROUILLON à vérifier dans Lyvre (jamais comptabilisée par cet outil). Une dépense sans facture (ticket, frais) passe aussi par ici, le ticket en pièce. Avec une pièce, Lyvre la lit (Factur-X, OCR) et complète ce qui manque ; les arguments l'emportent. Montants en euros (« 1 200,50 » ou 1200.5). Renvoie le lien vers la facture.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "supplier": {
+     "type": "object",
+     "description": "Fournisseur : party_id (find_party) ou nom et identifiants",
+     "properties": {
+      "party_id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "siren": {
+       "type": "string"
+      },
+      "siret": {
+       "type": "string"
+      },
+      "vat_number": {
+       "type": "string"
+      }
+     }
+    },
+    "issue_date": {
+     "type": "string",
+     "description": "AAAA-MM-JJ"
+    },
+    "due_date": {
+     "type": "string"
+    },
+    "invoice_number": {
+     "type": "string"
+    },
+    "total": {
+     "type": [
+      "string",
+      "number"
+     ],
+     "description": "TTC"
+    },
+    "untaxed": {
+     "type": [
+      "string",
+      "number"
+     ],
+     "description": "HT"
+    },
+    "tax": {
+     "type": [
+      "string",
+      "number"
+     ],
+     "description": "TVA"
+    },
+    "is_credit_note": {
+     "type": "boolean"
+    },
+    "lines": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "label": {
+        "type": "string"
+       },
+       "amount_untaxed": {
+        "type": [
+         "string",
+         "number"
+        ]
+       },
+       "vat_rate": {
+        "type": [
+         "string",
+         "number"
+        ]
+       },
+       "vat": {
+        "type": [
+         "string",
+         "number"
+        ]
+       },
+       "account": {
+        "type": "string",
+        "description": "Compte de charge 6…"
+       }
+      }
+     }
+    },
+    "note": {
+     "type": "string",
+     "description": "Remarque pour la personne qui vérifie"
+    },
+    "file_token": {
+     "type": "string",
+     "description": "Jeton d'une pièce déposée par POST /api/v1/agent/files"
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "draft": true
+ },
+ "create_supplier": {
+  "title": "Créer un fournisseur",
+  "domain": "parties",
+  "description": "Crée un fournisseur « à vérifier » s'il est introuvable (fiche complétée par Sirene si le SIREN ou le SIRET est donné) ; renvoie le tiers existant s'il est déjà connu.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "siren": {
+     "type": "string"
+    },
+    "siret": {
+     "type": "string"
+    },
+    "vat_number": {
+     "type": "string"
+    },
+    "email": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "additionalProperties": false
+  },
+  "draft": true
+ },
  "find_party": {
   "title": "Recherche de tiers",
   "domain": "parties",

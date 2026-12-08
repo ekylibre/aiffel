@@ -15,6 +15,7 @@ import pytest
 from aiffel.connectors.ekylibre.client import EkylibreClient
 from aiffel.connectors.fourmy.client import CALLABLE_TOOLS as FOURMY_CALLABLE
 from aiffel.connectors.fourmy.client import READ_TOOLS as FOURMY_READS
+from aiffel.connectors.lyvre.client import CALLABLE_TOOLS as LYVRE_CALLABLE
 from aiffel.connectors.lyvre.client import READ_TOOLS as LYVRE_READS
 from aiffel.tools.catalog import phase1_tools
 from aiffel.tools.deposits import DEPOSITS, deposit_tools
@@ -46,14 +47,15 @@ def _spec(**fields: Any) -> ToolSpec:
 def test_clients_open_only_reads_and_listed_deposits() -> None:
     assert FOURMY_READS | deposit_tools("fourmy") == FOURMY_CALLABLE
     assert deposit_tools("fourmy") == {"proposer_intervention"}
-    # Lyvre : brouillons ouverts au lot F5 seulement ; aucune écriture parmi les lectures.
+    # Lyvre (F5) : lectures et brouillons listés ; le dépôt de pièce passe par ``upload_file``.
     assert not LYVRE_READS & deposit_tools("lyvre")
+    assert LYVRE_READS | (deposit_tools("lyvre") - {"upload_file"}) == LYVRE_CALLABLE
     assert {connector for connector, _ in DEPOSITS} == {"fourmy", "lyvre"}
 
 
 def test_literal_remote_tool_names_are_reads_or_deposits() -> None:
     """Tout nom d'outil distant écrit en clair dans le code est une lecture ou un dépôt listé."""
-    allowed = FOURMY_CALLABLE | LYVRE_READS
+    allowed = FOURMY_CALLABLE | LYVRE_CALLABLE
     offenders = []
     for path in ROOT.rglob("*.py"):
         if "telegram" in path.parts:  # méthodes de l'API Bot, pas des outils
@@ -90,7 +92,7 @@ def test_every_core_deposit_is_listed() -> None:
     tools = phase1_tools()
     ToolGateway(tools)  # ne lève pas
     deposits = {t.deposit for t in tools if t.access == "propose"}
-    assert deposits == {("fourmy", "proposer_intervention")}
+    assert deposits == DEPOSITS  # chaque dépôt listé a son outil, et aucun autre
     assert not [t.name for t in tools if t.access == "write"]
 
 

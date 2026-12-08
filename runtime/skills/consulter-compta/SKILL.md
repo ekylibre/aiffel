@@ -17,5 +17,5 @@ description: Répondre à une question de comptabilité, de trésorerie, de TVA,
    - un fournisseur ou un client : `lyvre_find_party` ; immobilisations, matériel : `lyvre_list_assets`.
 4. Les montants recombinés (somme de plusieurs comptes ou de plusieurs factures) passent par `calc_somme` ; ne calcule pas de tête.
 5. Réponds en une ou deux phrases : le montant en euros et la période ; pour un montant soumis à TVA (achats, ventes, charges, marges), dis **HT ou TTC** (les soldes de comptes et les marges sont HT, les factures sont données en TTC), mais pas pour un solde bancaire, des salaires, la TVA due ou les cotisations MSA. Puis le détail utile (trois lignes au plus). Donne le lien Lyvre (`url`) quand l'outil en renvoie un. Termine par « Source : Lyvre (domaine) ».
-6. Tu lis seulement : tu ne saisis, ne corriges ni ne valides rien dans Lyvre. Si l'utilisateur demande d'enregistrer une dépense ou une facture, dis-lui que la saisie se fait dans Lyvre pour l'instant.
+6. Ici, tu lis. Pour saisir une facture ou une dépense, passe au savoir-faire `saisir-facture` : un brouillon à vérifier dans Lyvre, si la clé le permet. Tu ne corriges, ne comptabilises ni ne valides rien dans Lyvre.
 7. Données sensibles : ne détaille les salaires d'une personne nommée que si l'exploitant le demande explicitement ; sinon, donne des totaux.
