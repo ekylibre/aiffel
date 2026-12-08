@@ -18,10 +18,10 @@ from aiffel.db.models import (
     FARM_SCOPED_TABLES,
     Connection,
     Conversation,
+    Deposit,
     FarmMemory,
     Membership,
     Message,
-    PendingAction,
     SourceMap,
     User,
 )
@@ -42,7 +42,7 @@ async def _populate(sessions: Sessions, keyring: Keyring, farm_id: uuid.UUID) ->
         user_id = user.id
 
     async with farm_session(sessions, farm_id) as session:
-        session.add(Membership(farm_id=farm_id, user_id=user_id, role="owner", can_validate=True))
+        session.add(Membership(farm_id=farm_id, user_id=user_id, role="owner"))
         connection = Connection(
             farm_id=farm_id,
             user_id=user_id,
@@ -67,15 +67,13 @@ async def _populate(sessions: Sessions, keyring: Keyring, farm_id: uuid.UUID) ->
             )
         )
         session.add(
-            PendingAction(
+            Deposit(
                 farm_id=farm_id,
-                proposed_by=user_id,
-                connector="ekylibre",
+                user_id=user_id,
+                connector="fourmy",
                 kind="intervention",
-                payload={},
-                summary="Traitement",
-                payload_hash="0" * 64,
-                expires_at=datetime.now(UTC) + timedelta(hours=24),
+                external_ref=f"pr-{farm_id}",
+                summary="Traitement — Petit champ — 2026-12-08",
             )
         )
         session.add(FarmMemory(farm_id=farm_id, kind="alias", content={"Grands Champs": "P12"}))
@@ -284,3 +282,37 @@ async def test_a_farm_never_reads_the_fourmy_connection_of_another(
     assert await fourmy.status(two_farms["a"]) is None
     access_b = await fourmy.access(farm_b)
     assert access_b is not None and access_b.tools == {"parcelles"}
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE aiffel.deposits SET summary = 'falsifié'",
+        "UPDATE aiffel.deposits SET user_id = gen_random_uuid()",
+        "UPDATE aiffel.deposits SET external_ref = 'pr-autre'",
+    ],
+)
+async def test_a_deposit_only_changes_its_state(
+    app_sessions: Sessions, two_farms: dict[str, uuid.UUID], statement: str
+) -> None:
+    """Auteur, référence et résumé d'un dépôt sont figés ; seul son état évolue (ADR-12)."""
+    with pytest.raises(DBAPIError, match="permission denied"):
+        async with farm_session(app_sessions, two_farms["a"]) as session:
+            await session.execute(text(statement))
+    async with farm_session(app_sessions, two_farms["a"]) as session:
+        await session.execute(text("UPDATE aiffel.deposits SET status = 'accepted'"))
+
+
+async def test_pending_deposits_are_listed_across_farms_by_id_only(
+    app_sessions: Sessions, two_farms: dict[str, uuid.UUID]
+) -> None:
+    since = datetime.now(UTC) - timedelta(days=90)
+    async with global_session(app_sessions) as session:
+        assert (await session.scalars(text("SELECT count(*) FROM aiffel.deposits"))).one() == 0
+        farms = set(
+            await session.scalars(
+                text("SELECT aiffel.farms_with_pending_deposits('fourmy', :since)"),
+                {"since": since},
+            )
+        )
+    assert {two_farms["a"], two_farms["b"]} <= farms

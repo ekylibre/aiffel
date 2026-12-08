@@ -76,14 +76,12 @@ async def test_owner_then_worker_join_the_same_farm(
     assert worker.role == "worker" and worker.user_id != owner.user_id
 
     async with farm_session(app_sessions, owner.farm_id) as session:
-        members = {
-            m.user_id: (m.role, m.can_validate) for m in await session.scalars(select(Membership))
-        }
+        members = {m.user_id: m.role for m in await session.scalars(select(Membership))}
         sources = {
             s.data_type: (s.can_read, s.can_write) for s in await session.scalars(select(SourceMap))
         }
         connections = (await session.scalars(select(Connection))).all()
-    assert members == {owner.user_id: ("owner", True), worker.user_id: ("worker", False)}
+    assert members == {owner.user_id: "owner", worker.user_id: "worker"}
     assert sources["interventions"] == (True, True)
     assert {c.external_account_id for c in connections} == {"1", "2"}
 

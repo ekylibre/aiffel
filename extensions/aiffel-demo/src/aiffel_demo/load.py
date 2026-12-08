@@ -19,7 +19,7 @@ from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aiffel.db import audit
-from aiffel.db.models import Conversation, Farm, FarmMemory, Membership, PendingAction
+from aiffel.db.models import Conversation, Deposit, Farm, FarmMemory, Membership
 from aiffel.db.session import farm_session
 from aiffel.vault import Keyring
 from aiffel.vault.crypto import new_wrapped_data_key
@@ -69,7 +69,7 @@ async def load_demo(
         # Nouveau dictionnaire : la colonne JSONB n'est pas suivie en profondeur.
         farm.settings = {**(farm.settings or {}), "llm": {"model": llm_model}}
         # Remise à zéro (les messages suivent leurs conversations).
-        for model in (PendingAction, Conversation, FarmMemory, Membership):
+        for model in (Deposit, Conversation, FarmMemory, Membership):
             await session.execute(delete(model).where(model.farm_id == farm_id))
         # Visiteurs (utilisateurs, identités de canal) : ils reverront l'avertissement.
         visitors = await Visitors.reset(session)

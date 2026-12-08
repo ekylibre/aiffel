@@ -20,9 +20,10 @@ Aiffel remplace progressivement le connecteur Ekylibre par Fourmy (gestion agric
 sous-module) et T3 (mode auto-hébergé : `docker/compose.libre.yml`, docs, workflow `publish.yml`).
 Tranches en attente : T2 (connecteur Fourmy), T4 (connecteur Lyvre), T5 (vitrine ekylibre.com).
 
-Le code du connecteur Ekylibre (`aiffel/connectors/ekylibre/`, outil `ekylibre_proposer_intervention`,
-règles liées) reste en place tant que T2 n'est pas livré ; les sections ci-dessous le décrivent tel
-qu'il existe aujourd'hui dans le dépôt.
+Le connecteur Ekylibre (`aiffel/connectors/ekylibre/`, lecture seule depuis F3) reste en place
+jusqu'au lot F6 de T2 ; les sections ci-dessous le décrivent tel qu'il existe aujourd'hui.
+Depuis F3 (ADR-12), Aiffel ne valide plus rien : il **dépose** des propositions dans Fourmy, que le
+responsable de la ferme valide dans Fourmy.
 
 ## Commandes
 
@@ -55,23 +56,25 @@ le déploiement : `python -m aiffel.channels.telegram.webhook set` enregistre le
 | `aiffel/tools/` | Passerelle d'outils : registre, contexte ferme, filtrage par rôle et capacités |
 | `aiffel/connectors/` | Fourmy (MCP, clé `fmy_…` par ferme, liste fermée d'outils), Ekylibre (REST v2, `EkylibreAuth`), Lexicon (client MCP), Lyvre (outils d'agent REST, clé `lyv_…`), Pl@ntNet |
 | `aiffel/hooks/` | Hooks déterministes : `pre_tool`, `pre_write`, `post_tool`, `on_turn_end` |
-| `aiffel/actions/` | `PendingAction` et exécution validée |
 | `aiffel/vault/` | `SecretStore` (chiffrement d'enveloppe) |
 | `aiffel/db/` | SQLAlchemy 2, migrations Alembic |
 | `runtime/` | Contenu agent au format ECC (`agents/`, `skills/`, `rules/`) : du texte, pas de code |
 
 ## Règles non négociables
 
-1. **Aucune écriture dans un logiciel tiers sans validation humaine hors modèle** (ADR-04) : un outil
-   d'écriture crée une `PendingAction`, et seul le callback du bouton Valider (code déterministe) exécute.
+1. **Aucune écriture définitive dans un logiciel tiers** (ADR-12, qui remplace ADR-04) : Aiffel ne fait
+   que des **dépôts** de la liste fermée `DEPOSITS` (`aiffel/tools/deposits.py`), des propositions ou
+   brouillons qu'un humain valide **dans le logiciel cible**. Ajouter un dépôt est une décision
+   d'architecture.
 2. **Le modèle ne voit jamais un secret ni un `farm_id`** : la passerelle d'outils injecte le contexte de
    ferme et le connecteur déchiffre le secret au moment de l'appel (ADR-01, ADR-06).
 3. **Pas d'outil générique** pour l'agent : ni shell, ni fichiers, ni HTTP libre.
 4. **Logs** : jamais de contenu utilisateur, de jeton, d'email ou de `chat_id` en clair (`aiffel/logging.py`).
 5. **Ekylibre** : ne jamais appeler `DELETE /api/v2/tokens`, car le `simple-token` est partagé avec
    zero-mobile et Duke (ADR-07).
-6. Les tests `tests/isolation/` et ceux de validation des écritures sont **bloquants**, ainsi que
-   `tests/unit/test_lyvre_tools.py::test_no_lyvre_write_tool` (aucun outil d'écriture Lyvre).
+6. Les tests `tests/isolation/` sont **bloquants** (dont `test_deposits_only.py` : seuls les dépôts
+   listés), ainsi que `tests/unit/test_lyvre_tools.py::test_no_lyvre_write_tool` (aucun outil
+   d'écriture Lyvre avant F5).
 
 ## Base de données
 
@@ -94,23 +97,27 @@ le déploiement : `python -m aiffel.channels.telegram.webhook set` enregistre le
   pour toutes les fermes) + partie **volatile** (nom de ferme, rôle, date, alias confirmés). Ne jamais
   y mettre d'identifiant interne, de secret ou d'horodatage dans la partie stable.
 - Ajouter un outil : un `ToolSpec` dans `aiffel/tools/catalog.py` (modèle Pydantic en entrée, `ToolOutput`
-  avec sa source). Les écritures (`access="write"`) sont refusées par la passerelle jusqu'à A5.
+  avec sa source). `access="write"` est toujours refusé ; `access="propose"` exige `deposit`, un couple
+  de `DEPOSITS` (sinon `ToolConfigurationError` au démarrage) ; `access="local"` garde une suggestion
+  dans Aiffel, confirmée par un bouton hors modèle (mémoire).
 - Un outil n'interrompt jamais le tour : il lève `ToolFailure`, que le modèle voit. Un `401` Ekylibre
   est confirmé par `users/me` ; s'il l'est, `ctx.ekylibre_refused` bloque les appels Ekylibre suivants,
   et l'orchestrateur marque la connexion « à reconnecter » puis ajoute le message de reconnexion
   après la réponse.
 - Schémas des outils Lexicon figés dans `aiffel/connectors/lexicon/tool_schemas.json` (cache de prompt).
-- Écritures (A5) : l'outil `ekylibre_proposer_intervention` (`access="propose"`) crée une `PendingAction`
-  via `aiffel/actions/service.py` ; le récapitulatif affiché est **généré par le code**. Seul le
-  callback du bouton Valider (`aiffel/channels/handlers.py`) appelle `create_intervention`, ce que
-  vérifie `tests/integration/test_validated_writes.py::test_no_code_path_from_the_agent_to_an_ekylibre_write`.
-- Qui valide (F-ECR-4) : l'exploitant toujours ; un salarié si `memberships.can_validate`, que
-  l'exploitant accorde ou retire avec `/droits` (`aiffel/rights.py`, boutons `rights:t:<id>` hors modèle).
+- Dépôts (F3, ADR-12) : `fourmy_proposer_intervention` dépose une proposition ; le code inscrit
+  l'auteur en tête du `message`, garde le dépôt dans `deposits` (résumé **généré par le code** à partir
+  de la réponse de Fourmy) et l'inscrit au journal (`deposit.created`). Jamais de nouvel essai
+  automatique d'un dépôt. Qui valide : celui que Fourmy désigne (plus de `/droits` dans Aiffel).
+- Suivi (`aiffel/deposits.py`) : le worker lance `DepositTracker` toutes les 15 min ; un appel
+  `etat_propositions` par ferme qui a des dépôts en attente (moins de 90 jours), verrou
+  `FOR UPDATE SKIP LOCKED`, message à l'auteur généré par le code (commentaire du responsable cité
+  comme une donnée). Ferme à la clé refusée ou suspendue : sautée.
 
 ## Mémoire de la ferme (F-MEM)
 
-- `aiffel/memory.py` : alias de parcelles (« les Grands Champs » = parcelle Ekylibre). L'agent les
-  propose avec l'outil `memoire_proposer_alias` (parcelle vérifiée dans Ekylibre) ; rien n'est
+- `aiffel/memory.py` : alias de parcelles (« les Grands Champs » = parcelle Fourmy ou Ekylibre). L'agent les
+  propose avec l'outil `memoire_proposer_alias` (parcelle vérifiée dans Fourmy ou Ekylibre ; `access="local"`) ; rien n'est
   retenu avant le bouton « Retenir » (`mem:y:<id>`, traité hors modèle). Seuls les faits confirmés
   entrent dans la partie volatile du prompt.
 - `/memoire` liste ce qui est retenu ; l'exploitant seul peut l'effacer (`mem:rm:<id>`). Un même
@@ -136,11 +143,11 @@ le déploiement : `python -m aiffel.channels.telegram.webhook set` enregistre le
   jamais dans les erreurs ni les journaux). Savoir-faire `runtime/skills/diagnostiquer-photo` :
   nuance selon le score, cite Pl@ntNet, aucun traitement prescrit sur la seule photo.
 
-## Fourmy (T2, lots F1 et F2)
+## Fourmy (T2, lots F1 à F3)
 
 - Connecteur `aiffel/connectors/fourmy/client.py` (MCP, clé `fmy_…` par ferme dans `x-api-key`,
   **liste fermée** d'outils : lectures de l'instantané `tool_schemas.json`, régénéré par
-  `scripts/sync_fourmy_tools.py` ; aucun dépôt avant F3). Service `aiffel/fourmy.py` (connexion
+  `scripts/sync_fourmy_tools.py`, plus le dépôt `proposer_intervention`). Service `aiffel/fourmy.py` (connexion
   `connector='fourmy'`, `tenant` = ferme Fourmy, `scopes` = outils ouverts). Outils `fourmy_<nom>`.
 - Appairage libre (`PairingService.complete_fourmy`, page `/connect`) : la clé crée ou retrouve la
   ferme ; la personne devient exploitante (`FIRST_MEMBER_ROLE`, hypothèse H1). `/inviter` donne un

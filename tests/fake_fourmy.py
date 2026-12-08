@@ -46,13 +46,28 @@ class FakeFourmy:
     farm_name: str = "GAEC des Essais"
     modules: set[str] = field(default_factory=lambda: {"parcels", "interventions"})
     farms: int = 1
-    # La clé ouvre les Interventions en écriture : l'outil proposer_intervention est listé.
+    # La clé ouvre les Interventions en écriture : proposer_intervention et etat_propositions
+    # sont listés (avec le module « interventions »).
     can_propose: bool = True
     revoked: bool = False
     # Nombre d'appels d'outil qui répondront « Trop d'appels » (429 de l'API, comme Fourmy).
     rate_limited: int = 0
     calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     api_keys: list[str] = field(default_factory=list)
+    # Propositions déposées (forme de Fourmy) ; ``decide`` simule la décision du responsable.
+    proposals: list[dict[str, Any]] = field(default_factory=list)
+    propose_error: str | None = None
+    check_level: str = "ok"
+    check_alerts: list[str] = field(default_factory=list)
+    page_size: int = 50
+
+    def decide(self, proposal_id: str, etat: str, note: str | None = None) -> None:
+        for proposal in self.proposals:
+            if proposal["id"] == proposal_id:
+                proposal["etat"] = etat
+                proposal["decision"] = {"le": "2026-12-08T10:00:00+01:00", "note": note}
+                return
+        raise KeyError(proposal_id)
 
     def _server(self) -> MCPServer:
         server = MCPServer("fourmy")
@@ -109,15 +124,55 @@ class FakeFourmy:
                     raise ToolError("Trop d'appels : réessayez dans une minute.")
                 return {"articles": [{"nom": "Ammonitrate 27", "quantite": 3.5, "unite": "t"}]}
 
-        if self.can_propose:
+        if self.can_propose and "interventions" in self.modules:
 
             @server.tool(
                 name="proposer_intervention",
                 description="Propose une intervention, validée dans Fourmy.",
             )
-            async def proposer_intervention(intervention: str) -> dict[str, Any]:
-                self.calls.append(("proposer_intervention", {"intervention": intervention}))
-                return {"proposition": "pr-1", "statut": "en_attente"}
+            async def proposer_intervention(
+                type: str,
+                parcelles: list[str],
+                debut: str,
+                fin: str | None = None,
+                realisee: bool | None = None,
+                intrants: list[dict[str, Any]] | None = None,
+                notes: str | None = None,
+                message: str | None = None,
+            ) -> dict[str, Any]:
+                args = {"type": type, "parcelles": parcelles, "debut": debut, "message": message}
+                self.calls.append(("proposer_intervention", args))
+                if self.propose_error:
+                    raise ToolError(self.propose_error)
+                proposal = {
+                    "id": f"pr-{len(self.proposals) + 1}",
+                    "etat": "en attente",
+                    "deposee_le": "2026-12-08T09:00:00+01:00",
+                    "type": type.capitalize(),
+                    "date": debut[:10],
+                    "parcelles": parcelles,
+                    "intrants": intrants or [],
+                    "controles": {"niveau": self.check_level, "alertes": self.check_alerts},
+                    "message": message,
+                    "decision": None,
+                    "intervention": None,
+                }
+                self.proposals.append(proposal)
+                return {"ferme": self.farm_name, "proposition": proposal}
+
+            @server.tool(name="etat_propositions", description="État des propositions déposées.")
+            async def etat_propositions(
+                etat: str | None = None, curseur: str | None = None
+            ) -> dict[str, Any]:
+                self.calls.append(("etat_propositions", {"etat": etat, "curseur": curseur}))
+                start = int(curseur or 0)
+                rows = self.proposals[start : start + self.page_size]
+                following = start + self.page_size
+                return {
+                    "propositions": rows,
+                    "total": len(self.proposals),
+                    "curseur_suivant": str(following) if following < len(self.proposals) else None,
+                }
 
         return server
 

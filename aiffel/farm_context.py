@@ -25,7 +25,6 @@ class FarmRef:
     farm_id: uuid.UUID
     name: str
     role: str
-    can_validate: bool
 
 
 @dataclass(frozen=True)
@@ -50,7 +49,7 @@ class FarmContextService:
             ).first()
         if row is None:
             return None
-        return FarmRef(row.farm_id, row.farm_name, row.role, row.can_validate)
+        return FarmRef(row.farm_id, row.farm_name, row.role)
 
     async def ekylibre(self, farm: FarmRef, user_id: uuid.UUID) -> EkylibreAccess | None:
         """Client Ekylibre de l'utilisateur ; le jeton est déchiffré ici, jamais ailleurs."""

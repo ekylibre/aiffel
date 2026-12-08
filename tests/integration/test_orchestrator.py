@@ -162,7 +162,7 @@ def _msg(text_: str, kind: InboundKind = InboundKind.TEXT) -> InboundMessage:
 def _farm(result: PairingResult) -> tuple[Caller, FarmRef]:
     return (
         Caller(identity_id=result.identity_id, user_id=result.user_id),
-        FarmRef(result.farm_id, result.farm_name, result.role, True),
+        FarmRef(result.farm_id, result.farm_name, result.role),
     )
 
 

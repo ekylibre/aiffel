@@ -58,9 +58,7 @@ def _button(data: str) -> InboundMessage:
 
 
 def _owner(result: PairingResult) -> tuple[Caller, FarmRef]:
-    return Caller(result.identity_id, result.user_id), FarmRef(
-        result.farm_id, "Demo", "owner", True
-    )
+    return Caller(result.identity_id, result.user_id), FarmRef(result.farm_id, "Demo", "owner")
 
 
 def _handlers(farms: FarmContextService, memory: MemoryService) -> Handlers:
@@ -156,7 +154,7 @@ async def test_the_owner_sees_and_forgets_facts_a_worker_only_reads(
         worker_id = worker.id
     async with farm_session(app_sessions, result.farm_id) as session:
         session.add(Membership(farm_id=result.farm_id, user_id=worker_id, role="worker"))
-    worker_farm = FarmRef(result.farm_id, "Demo", "worker", False)
+    worker_farm = FarmRef(result.farm_id, "Demo", "worker")
     replies: list[OutboundMessage] = await handlers._memory_list(memory, worker_farm)
     assert replies[0].buttons == []
     with pytest.raises(FarmMemoryError, match="exploitant"):

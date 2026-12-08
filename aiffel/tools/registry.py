@@ -39,6 +39,10 @@ class ToolFailure(Exception):
     """Échec d'un outil, renvoyé au modèle comme résultat d'erreur (le tour continue)."""
 
 
+class ToolConfigurationError(Exception):
+    """Catalogue d'outils refusé au démarrage (dépôt hors de la liste fermée…)."""
+
+
 class LexiconLike(Protocol):
     async def call(self, name: str, arguments: dict[str, Any]) -> Any: ...
 
@@ -49,6 +53,18 @@ class LyvreLike(Protocol):
 
 class FourmyLike(Protocol):
     async def call(self, name: str, arguments: dict[str, Any]) -> Any: ...
+
+
+class DepositRecorder(Protocol):
+    async def record(
+        self,
+        farm_id: uuid.UUID,
+        user_id: uuid.UUID,
+        connector: str,
+        kind: str,
+        external_ref: str,
+        summary: str,
+    ) -> None: ...
 
 
 class PlantNetLike(Protocol):
@@ -72,9 +88,10 @@ class ToolContext:
     lexicon: LexiconLike | None = None
     aliases: dict[str, str] = field(default_factory=dict)
     skills: dict[str, str] = field(default_factory=dict)
-    # Service des propositions (A5) et propositions créées pendant le tour.
-    actions: Any | None = None
-    proposals: list[Any] = field(default_factory=list)
+    # Nom de l'auteur, inscrit par le code dans les dépôts (jamais choisi par le modèle).
+    user_name: str = ""
+    # Registre des dépôts (table deposits) ; ``None`` hors base (tests, évaluation).
+    deposits: DepositRecorder | None = None
     # Mémoire de la ferme (alias) et propositions de mémoire créées pendant le tour.
     memory: Any | None = None
     memory_proposals: list[Any] = field(default_factory=list)
@@ -132,12 +149,16 @@ class ToolSpec:
     input_model: type[BaseModel] | None = None
     # Schéma JSON fourni tel quel (outils MCP) quand il n'y a pas de modèle Pydantic.
     input_schema: dict[str, Any] | None = None
-    # « propose » : crée une proposition locale à valider ; « write » : toujours refusé ici.
-    access: Literal["read", "propose", "write"] = "read"
+    # « propose » : dépose dans un logiciel cible une proposition qu'un humain y valide (ADR-12),
+    # avec ``deposit`` dans la liste fermée ; « local » : suggestion gardée dans Aiffel, confirmée
+    # par un bouton hors modèle (mémoire) ; « write » : toujours refusé ici.
+    access: Literal["read", "propose", "local", "write"] = "read"
     roles: frozenset[str] = frozenset({"owner", "worker"})
     requires: Requirement | None = None
     # Domaine de la source (Lyvre : « accounting », « bank »…) que le contexte doit ouvrir.
     domain: str | None = None
+    # Dépôt fait par un outil « propose » : (connecteur, outil distant), dans DEPOSITS.
+    deposit: tuple[str, str] | None = None
 
     def schema(self) -> dict[str, Any]:
         if self.input_model is not None:
@@ -170,9 +191,23 @@ def _frame(output: ToolOutput) -> str:
     return text
 
 
+def _check_deposit(spec: ToolSpec) -> None:
+    """Un outil qui dépose doit nommer un dépôt de la liste fermée ; aucun autre n'en nomme."""
+    from aiffel.tools.deposits import DEPOSITS
+
+    if spec.access == "propose" and spec.deposit not in DEPOSITS:
+        raise ToolConfigurationError(
+            f"Outil « {spec.name} » : dépôt {spec.deposit!r} absent de la liste fermée DEPOSITS."
+        )
+    if spec.access != "propose" and spec.deposit is not None:
+        raise ToolConfigurationError(f"Outil « {spec.name} » : un dépôt exige access='propose'.")
+
+
 class ToolGateway:
     def __init__(self, specs: Iterable[ToolSpec], on_tool_call: ToolCallHook | None = None) -> None:
         self._specs = {spec.name: spec for spec in specs}
+        for spec in self._specs.values():
+            _check_deposit(spec)
         # Crochet des extensions (journal de la démo…) : chaque appel, quelle qu'en soit l'issue.
         self._on_tool_call = on_tool_call
 
@@ -220,7 +255,7 @@ class ToolGateway:
             log.warning("tool.denied", tool=name)
             return ToolResult(f"Outil « {name} » indisponible.", is_error=True), "denied"
         if spec.access == "write":
-            # L'agent n'écrit jamais : il propose (PendingAction), l'utilisateur valide (ADR-04).
+            # L'agent n'écrit jamais : il dépose une proposition, validée dans le logiciel cible.
             return ToolResult("Écriture non autorisée par cet outil.", is_error=True), "denied"
 
         args: Any = raw_input

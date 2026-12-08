@@ -35,7 +35,7 @@ FARM_SCOPED_TABLES = (
     "source_map",
     "conversations",
     "messages",
-    "pending_actions",
+    "deposits",
     "audit_log",
     "farm_memory",
 )
@@ -99,7 +99,6 @@ class Membership(Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
     role: Mapped[str] = mapped_column(String(20))
-    can_validate: Mapped[bool] = mapped_column(Boolean, server_default="false")
     created_at: Mapped[datetime] = _created_at()
 
 
@@ -223,48 +222,39 @@ class Message(Base):
     created_at: Mapped[datetime] = _created_at()
 
 
-PENDING_ACTION_STATUSES = (
-    "proposed",
-    "validated",
-    "executed",
-    "failed",
-    "cancelled",
-    "expired",
-    "superseded",
-)
+DEPOSIT_STATUSES = ("pending", "accepted", "corrected", "refused", "expired", "unknown")
 
 
-class PendingAction(Base):
-    __tablename__ = "pending_actions"
+class Deposit(Base):
+    """Proposition ou brouillon déposé dans un logiciel cible, suivi jusqu'à sa décision (ADR-12).
+
+    ``summary`` est une ligne produite par le code (type, parcelles, date), jamais du texte libre du
+    modèle. La validation a lieu dans le logiciel cible ; Aiffel ne fait que suivre et prévenir.
+    """
+
+    __tablename__ = "deposits"
     __table_args__ = (
+        UniqueConstraint("farm_id", "connector", "external_ref"),
         CheckConstraint(
-            "status IN (" + ", ".join(f"'{s}'" for s in PENDING_ACTION_STATUSES) + ")",
+            "status IN (" + ", ".join(f"'{s}'" for s in DEPOSIT_STATUSES) + ")",
             name="status",
         ),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     farm_id: Mapped[uuid.UUID] = _farm_fk()
-    proposed_by: Mapped[uuid.UUID] = mapped_column(
+    user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE")
     )
-    validated_by: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
-    )
-    connector: Mapped[str] = mapped_column(String(50))
+    connector: Mapped[str] = mapped_column(String(20))
     kind: Mapped[str] = mapped_column(String(50))
-    payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    external_ref: Mapped[str] = mapped_column(String(100))
     summary: Mapped[str] = mapped_column(Text)
-    checks: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default="[]")
-    payload_hash: Mapped[str] = mapped_column(String(64))
-    status: Mapped[str] = mapped_column(String(20), server_default="proposed")
-    version: Mapped[int] = mapped_column(Integer, server_default="1")
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    external_ref: Mapped[str | None] = mapped_column(String(100))
+    status: Mapped[str] = mapped_column(String(20), server_default="pending")
     created_at: Mapped[datetime] = _created_at()
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
-    )
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AuditLog(Base):

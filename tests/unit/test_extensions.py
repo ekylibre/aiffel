@@ -16,7 +16,7 @@ from aiffel.extensions import CoreServices, Extension, load_extensions
 from aiffel.farm_context import FarmRef
 from aiffel.vault import SecretValue
 
-FARM = FarmRef(uuid.uuid4(), "Ferme du Test", "owner", True)
+FARM = FarmRef(uuid.uuid4(), "Ferme du Test", "owner")
 CALLER = Caller(uuid.uuid4(), uuid.uuid4())
 
 

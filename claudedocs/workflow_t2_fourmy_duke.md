@@ -7,7 +7,7 @@
 >
 > Stratégie : **systématique, une PR par lot**. Chaque PR garde la CI verte (ruff, ruff format, mypy, pytest).
 > Ekylibre reste en place jusqu'à F6.
-> Étape suivante : `/sc:implement F3` (F2 en revue).
+> Étape suivante : `/sc:implement F4` (F3 en revue).
 
 ## État
 
@@ -15,8 +15,8 @@
 |---|---|---|
 | F0 — Demandes aux équipes Fourmy et Lyvre | ⏳ à envoyer | — |
 | F1 — Connecteur Fourmy (lecture) | ✅ fusionné | #48 |
-| F2 — Appairage par Fourmy, `/fourmy`, `/inviter` | 🔄 en revue | `feat/f2-fourmy-pairing` |
-| F3 — Dépôt direct et suivi ; retrait de `PendingAction` et de `/droits` | ⏳ | — |
+| F2 — Appairage par Fourmy, `/fourmy`, `/inviter` | ✅ fusionné | #49 |
+| F3 — Dépôt direct et suivi ; retrait de `PendingAction` et de `/droits` | 🔄 en revue | `feat/f3-deposits` |
 | F4 — Duke dans le cœur ; démo branchée sur le cœur | ⏳ | — |
 | F5 — Brouillons Lyvre et photo de facture | ⏳ | — |
 | F6 — Suppression d'Ekylibre ; CLAUDE.md et documentation | ⏳ | — |

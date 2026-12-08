@@ -91,6 +91,7 @@ def fourmy_tools(call: FourmyCaller, demo_farm: DemoFarm) -> list[ToolSpec]:
             input_schema=spec["input_schema"],
             handler=_handler(name, call, demo_farm),
             access="read" if spec["read_only"] else "propose",
+            deposit=None if spec["read_only"] else ("fourmy", name),
         )
         for name, spec in sorted(SCHEMAS.items())
     ]

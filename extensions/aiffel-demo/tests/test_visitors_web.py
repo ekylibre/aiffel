@@ -92,7 +92,7 @@ async def test_visitors_are_enrolled_warned_then_answered_and_reset(
             member = await session.scalar(
                 select(Membership).where(Membership.user_id == caller.user_id)
             )
-        assert member is not None and member.role == "worker" and not member.can_validate
+        assert member is not None and member.role == "worker"
 
         # Rechargement : visiteur et identité supprimés, l'avertissement revient.
         await load_demo(app_sessions, keyring, state, read_bundle(tmp_path))

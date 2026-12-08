@@ -18,12 +18,12 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from aiffel.actions.service import ActionService, callback_data
 from aiffel.channels.base import Button, InboundKind, InboundMessage, OutboundMessage
 from aiffel.channels.dispatcher import Caller
 from aiffel.connectors.lyvre.client import DOMAIN_LABELS
-from aiffel.db.models import Conversation, FarmMemory, Message
-from aiffel.db.session import farm_session
+from aiffel.db.models import Conversation, FarmMemory, Message, User
+from aiffel.db.session import farm_session, global_session
+from aiffel.deposits import DepositService
 from aiffel.extensions import ContextLines, TurnEvent, TurnHook, TurnOutcome, UsageEvent, UsageHook
 from aiffel.farm_context import EkylibreAccess, FarmContextService, FarmRef
 from aiffel.farm_llm import NoPlatformCredit, ResolvedLLM
@@ -111,7 +111,8 @@ class Orchestrator:
     lexicon: LexiconLike | None = None
     max_iterations: int = 8
     model_label: str = "llm"
-    actions: ActionService | None = None
+    # Registre des dépôts dans les logiciels cibles (ADR-12).
+    deposits: DepositService | None = None
     llm: LLMResolver | None = None
     # Consommation de chaque tour, transmise aux extensions (mesure, quota…).
     on_usage: UsageHook | None = None
@@ -230,7 +231,8 @@ class Orchestrator:
             lexicon=self.lexicon,
             aliases=await self._aliases(farm.farm_id),
             skills={name: doc.body for name, doc in self.runtime.skills.items()},
-            actions=self.actions,
+            user_name=await self._user_name(caller.user_id),
+            deposits=self.deposits,
             memory=self.memory,
             plantnet=self.plantnet,
             photos=photos,
@@ -239,11 +241,6 @@ class Orchestrator:
             fourmy=fourmy.client if fourmy else None,
             fourmy_tools=fourmy.tools if fourmy else frozenset(),
             turn_id=turn_id,
-        )
-        open_proposal = (
-            await self.actions.open_proposal(farm.farm_id, caller.user_id, "intervention")
-            if self.actions
-            else None
         )
         conversation_id, history = await self._history(
             farm.farm_id, caller.user_id, message.channel
@@ -254,7 +251,7 @@ class Orchestrator:
         messages: list[dict[str, Any]] = [*history, {"role": "user", "content": content}]
 
         try:
-            answer, usage = await self._loop(provider, ctx, messages, open_proposal, budget)
+            answer, usage = await self._loop(provider, ctx, messages, budget)
         except LLMError as exc:
             log.warning("agent.llm_error", error=str(exc))
             await done(UNAVAILABLE, "error", label, tool_calls=ctx.tool_calls)
@@ -281,31 +278,6 @@ class Orchestrator:
         outcome = outcomes.get(answer, "ok")
         await done(answer, outcome, label, usage, ctx.tool_calls)
         replies = [OutboundMessage(text=answer)]
-        if ctx.proposals:
-            # Récapitulatif produit par le code à partir de la charge utile réelle : c'est lui que
-            # l'utilisateur valide, pas la reformulation du modèle.
-            proposal = ctx.proposals[-1]
-            replies.append(
-                OutboundMessage(
-                    text=f"{proposal.summary}\n\nValidez pour enregistrer dans {proposal.target}.",
-                    buttons=[
-                        [
-                            Button(
-                                label="✅ Valider",
-                                data=callback_data("v", proposal.id, proposal.digest),
-                            ),
-                            Button(
-                                label="✏️ Corriger",
-                                data=callback_data("c", proposal.id, proposal.digest),
-                            ),
-                            Button(
-                                label="✖️ Annuler",
-                                data=callback_data("x", proposal.id, proposal.digest),
-                            ),
-                        ]
-                    ],
-                )
-            )
         for fact in ctx.memory_proposals:
             # Rien n'est retenu sans ce bouton, traité hors modèle (F-MEM).
             replies.append(
@@ -356,17 +328,11 @@ class Orchestrator:
         provider: LLMProvider,
         ctx: ToolContext,
         messages: list[dict[str, Any]],
-        open_proposal: str | None = None,
         token_budget: int | None = None,
     ) -> tuple[str, Usage]:
         volatile = self._volatile(ctx)
         if self.context_lines is not None:
             volatile += "".join(f"\n{line}" for line in await self.context_lines(ctx.farm_id))
-        if open_proposal:
-            volatile += (
-                "\n- Proposition en attente de validation "
-                "(une nouvelle proposition la remplacera) :\n" + open_proposal
-            )
         system = SystemPrompt(stable=self.runtime.stable_prompt(), volatile=volatile)
         tools = self.gateway.definitions(ctx)
         usage = Usage()
@@ -441,6 +407,14 @@ class Orchestrator:
                 + "; ".join(f"« {k} » = {v}" for k, v in ctx.aliases.items())
             )
         return "\n".join(lines)
+
+    async def _user_name(self, user_id: uuid.UUID) -> str:
+        """Nom de l'auteur, inscrit par le code dans ses dépôts."""
+        if self.sessions is None:  # évaluation hors base
+            return ""
+        async with global_session(self.sessions) as session:
+            user = await session.get(User, user_id)
+        return user.display_name if user is not None else ""
 
     async def _aliases(self, farm_id: uuid.UUID) -> dict[str, str]:
         async with farm_session(self.sessions, farm_id) as session:
