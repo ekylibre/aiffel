@@ -35,6 +35,7 @@ from aiffel.extensions import (
 )
 from aiffel.farm_context import FarmContextService
 from aiffel.farm_llm import FarmLLMService
+from aiffel.fourmy import FourmyService
 from aiffel.logging import configure_logging
 from aiffel.lyvre import LyvreService
 from aiffel.memory import MemoryService
@@ -81,6 +82,7 @@ class Services:
     extensions: list[Extension] = field(default_factory=list)
     memory: MemoryService | None = None
     lyvre: LyvreService | None = None
+    fourmy: FourmyService | None = None
     _dispatcher: Dispatcher | None = field(default=None, init=False)
 
     def handlers(self) -> Handlers:
@@ -196,6 +198,7 @@ def build_services(settings: Settings | None = None) -> Services:
     farms = FarmContextService(sessions, keyring, http)
     lexicon = LexiconClient(settings.lexicon_mcp_url)
     lyvre = LyvreService(sessions, keyring, http, settings.lyvre_allowed_domains)
+    fourmy = FourmyService(sessions, keyring, settings.fourmy_allowed_domains)
     actions = ActionService(sessions)
     memory = MemoryService(sessions)
     telegram = TelegramClient(SecretValue(bot_token))
@@ -258,6 +261,7 @@ def build_services(settings: Settings | None = None) -> Services:
             else None
         ),
         lyvre=lyvre,
+        fourmy=fourmy,
         fetch_photo=telegram.download,
         photo_max_bytes=settings.photo_max_bytes,
     )
@@ -296,6 +300,7 @@ def build_services(settings: Settings | None = None) -> Services:
         extensions=extensions,
         memory=memory,
         lyvre=lyvre,
+        fourmy=fourmy,
     )
     relay.append(services)
     return services

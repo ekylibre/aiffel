@@ -253,3 +253,34 @@ async def test_audit_hash_cannot_be_forged_by_the_app(
         )
     async with farm_session(app_sessions, farm) as session:
         assert (await audit.verify_chain(session, farm)).ok
+
+
+async def test_a_farm_never_reads_the_fourmy_connection_of_another(
+    app_sessions: Sessions, keyring: Keyring, two_farms: dict[str, uuid.UUID]
+) -> None:
+    """La clé Fourmy de B (T2, une clé par ferme) reste hors de portée du contexte de A."""
+    from aiffel.connectors.fourmy.client import FourmyAccount
+    from aiffel.fourmy import FourmyService
+
+    fourmy = FourmyService(app_sessions, keyring)
+    farm_b = two_farms["b"]
+    async with global_session(app_sessions) as session:
+        user = User(display_name="Exploitant B")
+        session.add(user)
+        await session.flush()
+        user_id = user.id
+    account = FourmyAccount("f-b", "Ferme B", ("Parcellaire",), frozenset({"parcelles"}))
+    async with farm_session(app_sessions, farm_b) as session:
+        await fourmy.store(
+            session,
+            farm_b,
+            user_id,
+            "https://fourmy.test",
+            SecretValue("fmy_b_0123456789abcdef"),
+            account,
+        )
+
+    assert await fourmy.access(two_farms["a"]) is None
+    assert await fourmy.status(two_farms["a"]) is None
+    access_b = await fourmy.access(farm_b)
+    assert access_b is not None and access_b.tools == {"parcelles"}

@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     # Lyvre (comptabilité, T4) : adresse proposée et domaines acceptés pour l'installation.
     lyvre_default_url: str = "https://app.lyvre.org"
     lyvre_allowed_domains: tuple[str, ...] = ("lyvre.org",)
+    # Fourmy (gestion de la ferme, T2) : domaines acceptés pour l'installation ; vide (mode libre) :
+    # toute adresse https qui ne désigne que des adresses IP publiques.
+    fourmy_allowed_domains: tuple[str, ...] = ()
 
     # Moteur d'agent (A4). Modèle et effort modifiables sans toucher au code (NF-SOB).
     # Fournisseur : « anthropic » (API directe) ou « openrouter » (Mistral, DeepSeek, Qwen…).

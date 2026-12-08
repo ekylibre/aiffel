@@ -19,8 +19,10 @@ from pydantic import BaseModel, Field
 from aiffel.actions.checks import Check, basic_checks, blocking, is_phyto, phyto_checks
 from aiffel.actions.mapping import DoseUnit, Draft, DraftInput, MappingError, slot, to_payload
 from aiffel.connectors.ekylibre.client import EkylibreError, EkylibreUnauthorized
+from aiffel.connectors.fourmy.client import FourmyError
 from aiffel.connectors.lexicon.client import LexiconError
 from aiffel.connectors.plantnet.client import NO_RESULT, SOURCE, PlantNetError
+from aiffel.tools.fourmy import fourmy_tools
 from aiffel.tools.lyvre import lyvre_tools
 from aiffel.tools.registry import ToolContext, ToolFailure, ToolOutput, ToolSpec
 
@@ -346,14 +348,28 @@ class AliasInput(BaseModel):
         ...,
         min_length=1,
         max_length=100,
-        description="Nom ou numéro exact de la parcelle dans Ekylibre (voir ekylibre_parcelles)",
+        description="Nom exact de la parcelle dans le logiciel de la ferme "
+        "(voir fourmy_parcelles, ou ekylibre_parcelles)",
     )
 
 
-async def _propose_alias(ctx: ToolContext, args: AliasInput) -> ToolOutput:
-    if ctx.memory is None:
-        raise ToolFailure("La mémoire de la ferme n'est pas activée.")
-    wanted = _norm(args.parcelle.strip())
+async def _fourmy_parcel(ctx: ToolContext, raw: str, wanted: str) -> str:
+    """Nom exact d'une parcelle de Fourmy (recherche côté Fourmy, puis égalité stricte)."""
+    if ctx.fourmy is None or ctx.fourmy_refused:
+        raise ToolFailure("Fourmy n'est pas disponible pour ce tour.")
+    try:
+        data = await ctx.fourmy.call("parcelles", {"recherche": raw})
+    except FourmyError as exc:
+        raise ToolFailure(f"Fourmy : {exc}") from None
+    rows = data.get("parcelles") if isinstance(data, dict) else None
+    for row in rows if isinstance(rows, list) else []:
+        name = str(row.get("nom") or "") if isinstance(row, dict) else ""
+        if name and _norm(name) == wanted:
+            return name
+    raise ToolFailure("Parcelle introuvable dans Fourmy : vérifiez-la avec fourmy_parcelles.")
+
+
+async def _ekylibre_parcel(ctx: ToolContext, wanted: str) -> str:
     zone = next(
         (
             z
@@ -366,7 +382,18 @@ async def _propose_alias(ctx: ToolContext, args: AliasInput) -> ToolOutput:
         raise ToolFailure(
             "Parcelle introuvable dans Ekylibre : vérifiez-la avec ekylibre_parcelles."
         )
-    target = str(zone.get("name") or zone.get("work_number"))
+    return str(zone.get("name") or zone.get("work_number"))
+
+
+async def _propose_alias(ctx: ToolContext, args: AliasInput) -> ToolOutput:
+    if ctx.memory is None:
+        raise ToolFailure("La mémoire de la ferme n'est pas activée.")
+    wanted = _norm(args.parcelle.strip())
+    target = (
+        await _fourmy_parcel(ctx, args.parcelle.strip(), wanted)
+        if ctx.fourmy is not None
+        else await _ekylibre_parcel(ctx, wanted)
+    )
     proposal = await ctx.memory.propose_alias(ctx.farm_id, args.nom_usuel, target)
     if proposal is None:
         return ToolOutput({"statut": "déjà retenu"}, "Aiffel (mémoire)")
@@ -443,6 +470,7 @@ def phase1_tools() -> list[ToolSpec]:
             NoInput,
             requires="ekylibre",
         ),
+        *fourmy_tools(),
         *lexicon_tools(),
         *lyvre_tools(),
         *plantnet_tools(),
@@ -458,12 +486,12 @@ def phase1_tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             "memoire_proposer_alias",
-            "Propose de retenir qu'un nom usuel de l'utilisateur désigne une parcelle d'Ekylibre. "
+            "Propose de retenir qu'un nom usuel de l'utilisateur désigne une parcelle de la ferme. "
             "Ne retient rien : l'utilisateur confirme avec un bouton.",
             _propose_alias,
             AliasInput,
             access="propose",
-            requires="ekylibre",
+            requires="farm_data",
         ),
         ToolSpec(
             "load_skill", "Charge les instructions d'un savoir-faire.", _load_skill, SkillInput

@@ -53,7 +53,7 @@ le déploiement : `python -m aiffel.channels.telegram.webhook set` enregistre le
 | `aiffel/channels/` | Adaptateurs de canaux (Telegram) |
 | `aiffel/orchestrator/` | Boucle d'outils, `LLMProvider`, chargement des skills et des rules |
 | `aiffel/tools/` | Passerelle d'outils : registre, contexte ferme, filtrage par rôle et capacités |
-| `aiffel/connectors/` | Ekylibre (REST v2, `EkylibreAuth`), Lexicon (client MCP), Lyvre (outils d'agent REST, clé `lyv_…`), Pl@ntNet |
+| `aiffel/connectors/` | Fourmy (MCP, clé `fmy_…` par ferme, liste fermée d'outils), Ekylibre (REST v2, `EkylibreAuth`), Lexicon (client MCP), Lyvre (outils d'agent REST, clé `lyv_…`), Pl@ntNet |
 | `aiffel/hooks/` | Hooks déterministes : `pre_tool`, `pre_write`, `post_tool`, `on_turn_end` |
 | `aiffel/actions/` | `PendingAction` et exécution validée |
 | `aiffel/vault/` | `SecretStore` (chiffrement d'enveloppe) |

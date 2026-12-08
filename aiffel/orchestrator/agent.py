@@ -27,6 +27,7 @@ from aiffel.db.session import farm_session
 from aiffel.extensions import ContextLines, TurnEvent, TurnHook, TurnOutcome, UsageEvent, UsageHook
 from aiffel.farm_context import EkylibreAccess, FarmContextService, FarmRef
 from aiffel.farm_llm import NoPlatformCredit, ResolvedLLM
+from aiffel.fourmy import FourmyAccess, FourmyService
 from aiffel.lyvre import LyvreAccess, LyvreService
 from aiffel.memory import CALLBACK_PREFIX as MEMORY_PREFIX
 from aiffel.memory import MemoryService
@@ -48,6 +49,14 @@ RECONNECT = (
 LYVRE_RECONNECT = (
     "🔑 Lyvre a refusé la clé de la ferme (révoquée ou expirée). Créez-en une nouvelle dans Lyvre "
     "(Configuration, puis Accès API) et enregistrez-la avec /lyvre."
+)
+FOURMY_RECONNECT = (
+    "🔑 Fourmy a refusé la clé de la ferme (révoquée ou expirée). Créez-en une nouvelle dans "
+    "Fourmy (Ma ferme, puis Accès externes) et enregistrez-la avec /fourmy."
+)
+FOURMY_RECONNECT_WORKER = (
+    "🔑 Fourmy a refusé l'accès de la ferme. Prévenez l'exploitant : il doit enregistrer une "
+    "nouvelle clé avec /fourmy."
 )
 UNAVAILABLE = "Je ne peux pas répondre pour le moment (service indisponible). Réessayez plus tard."
 REFUSED = "Je ne peux pas traiter cette demande. Reformulez-la, ou envoyez /aide."
@@ -114,6 +123,8 @@ class Orchestrator:
     plantnet: PlantNetLike | None = None
     # Comptabilité de la ferme (Lyvre), lue pour les exploitants seulement.
     lyvre: LyvreService | None = None
+    # Gestion de la ferme (Fourmy), une clé par ferme (ADR-13).
+    fourmy: FourmyService | None = None
     fetch_photo: Callable[[str, int], Awaitable[bytes]] | None = None
     photo_max_bytes: int = 10 * 1024 * 1024
 
@@ -191,6 +202,7 @@ class Orchestrator:
         access = await self.farms.ekylibre(farm, caller.user_id)
         if access is not None and access.client is None:
             return [OutboundMessage(text=RECONNECT)]
+        fourmy = await self.fourmy.access(farm.farm_id) if self.fourmy is not None else None
         lyvre = (
             await self.lyvre.access(farm.farm_id)
             if self.lyvre is not None and farm.role == "owner"
@@ -224,6 +236,8 @@ class Orchestrator:
             photos=photos,
             lyvre=lyvre.client if lyvre else None,
             lyvre_domains=lyvre.reads if lyvre else frozenset(),
+            fourmy=fourmy.client if fourmy else None,
+            fourmy_tools=fourmy.tools if fourmy else frozenset(),
             turn_id=turn_id,
         )
         open_proposal = (
@@ -248,10 +262,12 @@ class Orchestrator:
                 OutboundMessage(text=UNAVAILABLE),
                 *await self._after_refusal(ctx, farm, access, caller.user_id),
                 *await self._after_lyvre_refusal(ctx, farm, lyvre, caller.user_id),
+                *await self._after_fourmy_refusal(ctx, farm, fourmy, caller.user_id),
             ]
         reconnect = [
             *await self._after_refusal(ctx, farm, access, caller.user_id),
             *await self._after_lyvre_refusal(ctx, farm, lyvre, caller.user_id),
+            *await self._after_fourmy_refusal(ctx, farm, fourmy, caller.user_id),
         ]
 
         # L'historique ne garde que du texte : on y note qu'une photo accompagnait la question.
@@ -323,6 +339,18 @@ class Orchestrator:
         await self.lyvre.mark_needs_reconnect(farm.farm_id, lyvre.connection_id, user_id)
         return [OutboundMessage(text=LYVRE_RECONNECT)]
 
+    async def _after_fourmy_refusal(
+        self, ctx: ToolContext, farm: FarmRef, fourmy: FourmyAccess | None, user_id: uuid.UUID
+    ) -> list[OutboundMessage]:
+        """Clé Fourmy refusée pendant le tour : connexion à refaire. Seul l'exploitant peut la
+        changer ; un salarié est invité à le prévenir."""
+        if not ctx.fourmy_refused or fourmy is None or self.fourmy is None:
+            return []
+        await self.fourmy.mark_needs_reconnect(farm.farm_id, fourmy.connection_id, user_id)
+        if farm.role == "owner":
+            return [OutboundMessage(text=FOURMY_RECONNECT)]
+        return [OutboundMessage(text=FOURMY_RECONNECT_WORKER)]
+
     async def _loop(
         self,
         provider: LLMProvider,
@@ -393,6 +421,8 @@ class Orchestrator:
             f"- Interlocuteur : {role}",
             f"- Date du jour : {ctx.today.isoformat()} (campagne en cours : {ctx.today.year})",
         ]
+        if ctx.fourmy is not None:
+            lines.append("- Fourmy (gestion de la ferme) : connecté")
         if ctx.ekylibre is not None:
             # Ferme raccordée à Ekylibre (avant Fourmy) ; les autres sources s'annoncent par les
             # lignes de contexte des extensions.
