@@ -140,14 +140,16 @@ handler(ctx, args):
 `aiffel/tools/deposits.py` :
 
 ```python
-DEPOSITS: Final = frozenset({
-    ("fourmy", "proposer_intervention"),
-    ("lyvre", "create_purchase_draft"),
-    ("lyvre", "create_entry_draft"),
-    ("lyvre", "create_supplier"),
-    ("lyvre", "attach_document"),
-    ("lyvre", "upload_file"),          # POST /api/v1/agent/files (pièce jointe d'un brouillon)
-})
+DEPOSITS: Final = frozenset(
+    {
+        ("fourmy", "proposer_intervention"),
+        ("lyvre", "create_purchase_draft"),
+        ("lyvre", "create_entry_draft"),
+        ("lyvre", "create_supplier"),
+        ("lyvre", "attach_document"),
+        ("lyvre", "upload_file"),  # POST /api/v1/agent/files (pièce jointe d'un brouillon)
+    }
+)
 ```
 
 Le contrôle se fait à deux endroits :
