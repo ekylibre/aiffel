@@ -43,7 +43,7 @@ GATEWAY = ToolGateway(
     [
         ToolSpec("echo", "écho", _echo, EchoInput),
         ToolSpec("owner_only", "réservé", _echo, EchoInput, roles=frozenset({"owner"})),
-        ToolSpec("needs_eky", "ekylibre", _echo, EchoInput, requires="ekylibre"),
+        ToolSpec("needs_lex", "lexicon", _echo, EchoInput, requires="lexicon"),
         ToolSpec("writer", "écrit", _echo, EchoInput, access="write"),
         ToolSpec("huge", "gros", _huge),
     ]
@@ -52,14 +52,14 @@ GATEWAY = ToolGateway(
 
 def test_tools_are_filtered_by_role_and_source() -> None:
     worker = [s.name for s in GATEWAY.available(_ctx())]
-    assert "owner_only" not in worker and "needs_eky" not in worker
-    owner = [s.name for s in GATEWAY.available(_ctx(role="owner", ekylibre=object()))]
-    assert {"owner_only", "needs_eky"} <= set(owner)
+    assert "owner_only" not in worker and "needs_lex" not in worker
+    owner = [s.name for s in GATEWAY.available(_ctx(role="owner", lexicon=object()))]
+    assert {"owner_only", "needs_lex"} <= set(owner)
     assert owner == sorted(owner)  # ordre stable pour le cache de prompt
 
 
 async def test_denied_tools_are_refused_even_if_called() -> None:
-    for name in ("owner_only", "needs_eky", "inexistant"):
+    for name in ("owner_only", "needs_lex", "inexistant"):
         result = await GATEWAY.execute(_ctx(), name, {"n": 1})
         assert result.is_error and "indisponible" in result.content
 
@@ -85,11 +85,13 @@ async def test_large_results_are_truncated() -> None:
 
 def test_tool_definitions_are_valid_for_the_api() -> None:
     gateway = ToolGateway(phase1_tools())
-    ctx = _ctx(role="owner", ekylibre=object(), lexicon=object())
+    ctx = _ctx(
+        role="owner", fourmy=object(), fourmy_tools=frozenset({"parcelles"}), lexicon=object()
+    )
     definitions = gateway.definitions(ctx)
     names = [d["name"] for d in definitions]
     assert len(names) == len(set(names))
-    assert {"ekylibre_totaux_intrants", "lexicon_search_phytosanitary_products"} <= set(names)
+    assert {"fourmy_parcelles", "lexicon_search_phytosanitary_products"} <= set(names)
     for d in definitions:
         assert d["input_schema"]["type"] == "object"
         assert 0 < len(d["name"]) <= 64 and d["description"]

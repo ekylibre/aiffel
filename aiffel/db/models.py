@@ -154,7 +154,7 @@ class Connection(Base):
     connector: Mapped[str] = mapped_column(String(50))
     base_url: Mapped[str] = mapped_column(String(500))
     tenant: Mapped[str | None] = mapped_column(String(100))
-    # Identifiant du compte chez le logiciel (id utilisateur Ekylibre) : reconnaît une reconnexion.
+    # Identifiant du compte chez le logiciel source (inutilisé depuis le lot F6).
     external_account_id: Mapped[str | None] = mapped_column(String(100))
     scopes: Mapped[list[str]] = mapped_column(ARRAY(String), server_default="{}")
     status: Mapped[str] = mapped_column(String(20), server_default="active")

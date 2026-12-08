@@ -12,7 +12,6 @@ from typing import Any
 
 import pytest
 
-from aiffel.connectors.ekylibre.client import EkylibreClient
 from aiffel.connectors.fourmy.client import CALLABLE_TOOLS as FOURMY_CALLABLE
 from aiffel.connectors.fourmy.client import READ_TOOLS as FOURMY_READS
 from aiffel.connectors.lyvre.client import CALLABLE_TOOLS as LYVRE_CALLABLE
@@ -110,9 +109,9 @@ async def test_an_injected_write_tool_is_unknown_to_the_gateway() -> None:
         assert result.is_error
 
 
-def test_no_code_path_from_the_agent_to_an_ekylibre_write() -> None:
-    """Le client Ekylibre ne fait que lire (lots F3 à F6) ; l'agent ne fait aucun POST."""
-    assert not [name for name in vars(EkylibreClient) if name.startswith(("create", "update"))]
+def test_the_agent_and_its_tools_never_post() -> None:
+    """Aucun POST direct depuis l'orchestrateur ni les outils : les dépôts passent par les
+    clients des connecteurs, qui n'ouvrent que la liste fermée."""
     for forbidden in ("orchestrator", "tools"):
         for path in (ROOT / forbidden).rglob("*.py"):
             assert ".post(" not in path.read_text(), f"{path} ne doit pas faire de POST"

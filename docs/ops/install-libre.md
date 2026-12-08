@@ -17,8 +17,8 @@
 
 - Démarre un bot Telegram Aiffel chez vous, connecté à **votre** base Postgres locale.
 - Branche l'agent sur **vos** clés LLM (BYO strict, décision [D-BYO](../../claudedocs/pivot_ekylibre_lyvre_fourmy.md)).
-- Vous laisse pointer les connecteurs vers **votre** instance Fourmy (gestion agricole) et Lyvre
-  (compta/paie) une fois que ceux-ci auront livré leur API (voir § 5).
+- Relie chaque ferme à **son** Fourmy (gestion agricole) et, si l'exploitant le souhaite, à **son**
+  Lyvre (comptabilité), avec des clés d'accès créées dans ces logiciels (voir § 6).
 - **N'embarque aucun service de facturation** : pas de quota, pas d'essai, pas d'abonnement.
 
 ## 2. Ce qu'il vous faut
@@ -72,6 +72,9 @@ Toutes dans `.env`, aucune ne doit être laissée vide **sauf** si marquée opti
 | `AIFFEL_OPENROUTER_API_KEY` | Clé LLM OpenRouter (optionnel) | openrouter.ai |
 | `AIFFEL_PLANTNET_API_KEY` | Clé Pl@ntNet (optionnel) | my.plantnet.org |
 | `AIFFEL_STT_ENABLED` | Transcription des vocaux (défaut : `true`) | — |
+| `AIFFEL_FOURMY_DEFAULT_URL` | Adresse de Fourmy proposée sur la page de raccordement (optionnel) | p. ex. `https://fourmy.example.com` |
+| `AIFFEL_FOURMY_ALLOWED_DOMAINS` | Domaines Fourmy acceptés, en JSON (défaut `[]` : toute adresse https publique) | p. ex. `["example.com"]` |
+| `AIFFEL_LYVRE_DEFAULT_URL` / `AIFFEL_LYVRE_ALLOWED_DOMAINS` | Adresse proposée et domaines acceptés pour Lyvre (défaut `lyvre.org`) | à changer pour un Lyvre auto-hébergé |
 | `AIFFEL_HTTP_BIND` / `AIFFEL_HTTP_PORT` | Interface et port d'écoute de l'app (défaut `127.0.0.1:8000`) | — |
 
 Pour générer la clé maître :
@@ -82,7 +85,7 @@ docker run --rm -it ghcr.io/ekylibre/aiffel:main \
 # Format attendu : 1:<clé base64>
 ```
 
-> **Conservez la clé maître hors ligne.** Elle chiffre tous les secrets des fermes (jetons Fourmy,
+> **Conservez la clé maître hors ligne.** Elle chiffre tous les secrets des fermes (clés Fourmy et
 > Lyvre, clés LLM des fermes). **La perdre les rend tous illisibles**, sans récupération possible.
 
 ## 5. Enregistrer le webhook Telegram
@@ -96,15 +99,44 @@ docker compose -f docker/compose.libre.yml exec app \
 
 Vérifier avec `getWebhookInfo` que l'URL et le secret sont bien ceux attendus.
 
-## 6. Appairage d'une ferme
+## 6. Raccordement d'une ferme
 
-1. L'exploitant parle à votre bot Telegram et envoie `/start`.
-2. Le bot répond avec un lien de raccordement à ouvrir dans un navigateur.
-3. **Partie Fourmy / Lyvre à venir (T2 et T4)** : pour le moment, les connecteurs métier Aiffel
-   sont en cours de refonte dans le cadre du pivot
-   [ADR-10](../architecture/pivot_fourmy_billing.md). Cette section sera complétée dès que les
-   API Fourmy (gestion agricole) et Lyvre (compta/paie) seront disponibles. En attendant, Aiffel
-   démarre correctement sans connecteur, mais n'a aucune donnée métier à lire.
+Aiffel ne garde aucune donnée agricole : il lit la ferme dans **Fourmy** et la comptabilité dans
+**Lyvre**, avec une clé d'accès par ferme, chiffrée par la clé maître. Il n'y écrit jamais
+directement : il y **dépose** des propositions (Fourmy) et des brouillons (Lyvre) qu'un humain
+valide dans le logiciel (ADR-12).
+
+### Fourmy (obligatoire)
+
+1. Dans Fourmy, l'exploitant crée une clé d'accès : *Ma ferme*, puis *Accès externes*, puis
+   *Créer une clé*. Il ouvre au moins le **Parcellaire en lecture**, et les **Interventions en
+   écriture** pour que Duke puisse proposer des interventions (validées ensuite dans Fourmy).
+2. Il envoie `/start` à votre bot Telegram, ouvre le lien reçu (valable 15 minutes, une seule fois)
+   et colle l'adresse de Fourmy et la clé `fmy_…`. La clé est vérifiée auprès de Fourmy avant
+   d'être enregistrée ; elle n'est jamais réaffichée.
+3. La ferme d'Aiffel est créée d'après la ferme Fourmy, et la personne en devient **exploitante**.
+4. `/ferme` liste les parcelles lues dans Fourmy ; `/fourmy` change la clé (de la même ferme
+   Fourmy seulement), par exemple après sa révocation.
+
+L'adresse de Fourmy doit être en `https` et ne désigner que des adresses IP publiques (protection
+contre les requêtes vers votre réseau interne). Restreignez-la à vos domaines avec
+`AIFFEL_FOURMY_ALLOWED_DOMAINS`.
+
+### Salariés
+
+L'exploitant envoie `/inviter` : le bot lui donne un lien `t.me/<bot>?start=<code>` (valable
+48 heures, pour une seule personne). Le salarié l'ouvre dans Telegram et rejoint la ferme ; il pose
+ses questions à Duke, sans accès à la comptabilité.
+
+### Lyvre (facultatif, exploitant)
+
+1. Dans Lyvre (*Configuration*, puis *Accès API*), l'exploitant crée une clé `lyv_…` : lecture des
+   domaines utiles, et écriture des **Achats** s'il veut que Duke saisisse ses factures (photo)
+   en brouillons à vérifier dans Lyvre.
+2. Il envoie `/lyvre` au bot et colle la clé sur la page ouverte par le lien.
+
+Pour un Lyvre auto-hébergé, renseignez `AIFFEL_LYVRE_DEFAULT_URL` et
+`AIFFEL_LYVRE_ALLOWED_DOMAINS`.
 
 ## 7. Sauvegardes
 

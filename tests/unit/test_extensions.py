@@ -133,11 +133,6 @@ async def test_the_worker_runs_extension_tasks_and_survives_their_errors() -> No
     assert runs.count("ok") == 2 and runs.count("échec") >= 1
 
 
-class NoEkylibreFarms(FakeFarms):
-    async def ekylibre(self, _farm: FarmRef, _user_id: uuid.UUID) -> None:
-        return None
-
-
 async def test_an_extension_can_welcome_unpaired_callers() -> None:
     seen: list[str | None] = []
 
@@ -168,8 +163,8 @@ async def test_an_extension_can_welcome_unpaired_callers() -> None:
     assert pairing_calls == [unpaired.identity_id] and seen == ["salut", None]
 
 
-async def test_start_without_ekylibre_confirms_the_farm_instead_of_pairing() -> None:
-    handlers = Handlers(None, NoEkylibreFarms(), "https://app.aiffel.org")  # type: ignore[arg-type]
+async def test_start_of_a_paired_member_confirms_the_farm_instead_of_pairing() -> None:
+    handlers = Handlers(None, FakeFarms(), "https://app.aiffel.org")  # type: ignore[arg-type]
     [reply] = await handlers.paired(CALLER, _message(kind=InboundKind.COMMAND, command="start"))
     assert (
         reply.text.startswith("Vous êtes connecté à la ferme Ferme du Test") and not reply.buttons

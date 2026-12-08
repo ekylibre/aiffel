@@ -46,14 +46,14 @@ async def _populate(sessions: Sessions, keyring: Keyring, farm_id: uuid.UUID) ->
         connection = Connection(
             farm_id=farm_id,
             user_id=user_id,
-            connector="ekylibre",
-            base_url="https://demo.ekylibre-dev.com",
+            connector="isolation-test",
+            base_url="https://fourmy.test",
             tenant="demo",
         )
         session.add(connection)
         await session.flush()
         await SecretStore(keyring).put(
-            session, farm_id, connection.id, "simple_token", SecretValue(f"tok-{farm_id}")
+            session, farm_id, connection.id, "api_key", SecretValue(f"tok-{farm_id}")
         )
         session.add(
             SourceMap(farm_id=farm_id, data_type="interventions", connection_id=connection.id)
@@ -157,16 +157,16 @@ async def test_cannot_read_another_farm_secret(
 ) -> None:
     store = SecretStore(keyring)
     async with farm_session(app_sessions, two_farms["a"]) as session:
-        assert (await store.get(session, two_farms["a"], two_farms["conn_a"], "simple_token")) == (
+        assert (await store.get(session, two_farms["a"], two_farms["conn_a"], "api_key")) == (
             SecretValue(f"tok-{two_farms['a']}")
         )
         # La ligne de B est invisible : rien à déchiffrer.
-        assert await store.get(session, two_farms["a"], two_farms["conn_b"], "simple_token") is None
+        assert await store.get(session, two_farms["a"], two_farms["conn_b"], "api_key") is None
         # Même en annonçant la ferme B, sa ligne reste invisible depuis le contexte A.
-        assert await store.get(session, two_farms["b"], two_farms["conn_b"], "simple_token") is None
+        assert await store.get(session, two_farms["b"], two_farms["conn_b"], "api_key") is None
         # Et un secret de A ne se déchiffre pas en prétendant qu'il appartient à B.
         with pytest.raises(VaultError):
-            await store.get(session, two_farms["b"], two_farms["conn_a"], "simple_token")
+            await store.get(session, two_farms["b"], two_farms["conn_a"], "api_key")
 
 
 async def test_farm_context_does_not_leak_through_the_pool(

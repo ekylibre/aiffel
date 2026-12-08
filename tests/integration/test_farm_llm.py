@@ -4,7 +4,6 @@ import re
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -19,10 +18,8 @@ from aiffel.app.web_routes import llm_key_router
 from aiffel.channels.base import InboundKind, InboundMessage
 from aiffel.channels.dispatcher import Caller
 from aiffel.channels.handlers import OWNER_ONLY, Handlers
-from aiffel.channels.identity import IdentityService
-from aiffel.connectors.ekylibre.auth import EkylibreInstance
 from aiffel.db.models import AuditLog, Secret
-from aiffel.db.session import farm_session, global_session
+from aiffel.db.session import farm_session
 from aiffel.extensions import CreditDecision, Extension, UsageEvent
 from aiffel.farm_context import FarmContextService, FarmRef
 from aiffel.farm_llm import FarmLLMService, LLMKeyError, NoPlatformCredit
@@ -37,10 +34,9 @@ from aiffel.tools.catalog import phase1_tools
 from aiffel.tools.registry import ToolGateway
 from aiffel.vault import Keyring, SecretValue
 from tests.conftest import create_farm
-from tests.fakes import FakeEkylibre
+from tests.paired_farm import pair_farm
 
 Sessions = async_sessionmaker[AsyncSession]
-DEMO = EkylibreInstance("https://demo.ekylibre-dev.com", "demo")
 FARM_KEY = "sk-or-v1-CLE-DE-LA-FERME-0123456789"
 
 
@@ -91,28 +87,20 @@ async def env(
                 "aiffel.messages, aiffel.conversations CASCADE"
             )
         )
-    fake = FakeEkylibre()
-    async with fake.client() as http:
-        pairing = PairingService(app_sessions, keyring, http, timedelta(minutes=15))
-        results = []
-        for chat, email, password in (
-            ("5001", "chef@demo.fr", "motdepasse-chef"),
-            ("5002", "sal@demo.fr", "motdepasse-sal"),
-        ):
-            async with global_session(app_sessions) as session:
-                identity = await IdentityService(SecretValue("sel"), keyring).resolve(
-                    session, "telegram", chat
-                )
-            code = await pairing.create_code(identity.id)
-            results.append(await pairing.complete(code, DEMO, email, SecretValue(password)))
-        yield Env(
-            results[0],
-            results[1],
-            pairing,
-            FarmContextService(app_sessions, keyring, http),
-            FakeVerifier(),
-            app_sessions,
-        )
+    farm = await pair_farm(app_sessions, keyring, owner_chat="5001", worker_chat="5002")
+    assert farm.worker is not None
+    # Ferme sans connexion : chaque test relie ce qu'il éprouve (Fourmy, Lyvre).
+    async with owner_sessions() as session, session.begin():
+        await session.execute(text("DELETE FROM aiffel.secrets"))
+        await session.execute(text("DELETE FROM aiffel.connections"))
+    yield Env(
+        farm.owner,
+        farm.worker,
+        farm.pairing,
+        FarmContextService(app_sessions, keyring),
+        FakeVerifier(),
+        app_sessions,
+    )
 
 
 def _caller(result: PairingResult) -> Caller:
@@ -380,7 +368,7 @@ async def test_web_key_page_saves_the_key_once(
     client, llm, notified = web
     code = await _key_code(env, llm)
     page = await client.get("/cle", params={"c": code})
-    assert page.status_code == 200 and "Demo" in page.text
+    assert page.status_code == 200 and "GAEC des Essais" in page.text
     assert page.headers["referrer-policy"] == "no-referrer"
 
     env.verifier.accept = False

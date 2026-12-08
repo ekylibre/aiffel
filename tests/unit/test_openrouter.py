@@ -10,7 +10,7 @@ from aiffel.vault import SecretValue
 
 SYSTEM = SystemPrompt(stable="règles", volatile="ferme")
 TOOLS = [
-    {"name": "ekylibre_parcelles", "description": "Parcelles", "input_schema": {"type": "object"}}
+    {"name": "fourmy_parcelles", "description": "Parcelles", "input_schema": {"type": "object"}}
 ]
 HISTORY: list[dict[str, Any]] = [
     {"role": "user", "content": "mes parcelles ?"},
@@ -18,7 +18,7 @@ HISTORY: list[dict[str, Any]] = [
         "role": "assistant",
         "content": [
             {"type": "text", "text": "Je regarde."},
-            {"type": "tool_use", "id": "t1", "name": "ekylibre_parcelles", "input": {}},
+            {"type": "tool_use", "id": "t1", "name": "fourmy_parcelles", "input": {}},
         ],
     },
     {
@@ -37,7 +37,7 @@ def test_pivot_messages_are_translated() -> None:
     assert out[2]["role"] == "assistant" and out[2]["content"] == "Je regarde."
     [call] = out[2]["tool_calls"]
     assert call["id"] == "t1" and call["function"] == {
-        "name": "ekylibre_parcelles",
+        "name": "fourmy_parcelles",
         "arguments": "{}",
     }
     assert out[3] == {"role": "tool", "tool_call_id": "t1", "content": "[P12]"}
@@ -72,7 +72,7 @@ async def test_request_and_tool_call_response() -> None:
                                 {
                                     "id": "c1",
                                     "function": {
-                                        "name": "ekylibre_parcelles",
+                                        "name": "fourmy_parcelles",
                                         "arguments": '{"campagne": 2026}',
                                     },
                                 }
@@ -94,12 +94,12 @@ async def test_request_and_tool_call_response() -> None:
     assert seen["auth"] == "Bearer sk-or-SECRET"
     assert body["provider"] == {"data_collection": "deny", "require_parameters": True}
     assert body["reasoning"] == {"effort": "high"}  # « max » ramené au niveau le plus haut
-    assert body["tools"][0]["function"]["name"] == "ekylibre_parcelles"
+    assert body["tools"][0]["function"]["name"] == "fourmy_parcelles"
     [call] = result.tool_calls
-    assert (call.id, call.name, call.input) == ("c1", "ekylibre_parcelles", {"campagne": 2026})
+    assert (call.id, call.name, call.input) == ("c1", "fourmy_parcelles", {"campagne": 2026})
     assert result.stop_reason == "tool_use"
     assert result.assistant_content == [
-        {"type": "tool_use", "id": "c1", "name": "ekylibre_parcelles", "input": {"campagne": 2026}}
+        {"type": "tool_use", "id": "c1", "name": "fourmy_parcelles", "input": {"campagne": 2026}}
     ]
     assert result.usage.input_tokens == 600 and result.usage.cache_read_tokens == 400
     assert result.usage.cost_usd == pytest.approx(0.0012)

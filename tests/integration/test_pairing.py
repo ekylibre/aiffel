@@ -1,7 +1,8 @@
-"""Appairage (A3) de bout en bout : Telegram → page web → Ekylibre (factice) → ferme en base."""
+"""Appairage (A3) : codes à usage unique, /ferme, page /connect et secrets (faux Fourmy, vrai
+Postgres). Les parcours propres à Fourmy (invitation, /fourmy) sont dans
+``test_fourmy_pairing.py``."""
 
 import re
-import uuid
 from collections.abc import AsyncIterator
 from datetime import timedelta
 
@@ -14,23 +15,24 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from aiffel.app.web_routes import CSRF_COOKIE, web_router
 from aiffel.channels.base import InboundKind, InboundMessage
 from aiffel.channels.dispatcher import Caller
-from aiffel.channels.handlers import RECONNECT, Handlers
-from aiffel.channels.identity import IdentityService
-from aiffel.connectors.ekylibre.auth import EkylibreAuthError, EkylibreInstance
-from aiffel.db.models import ChannelIdentity, Connection, Membership, SourceMap
+from aiffel.channels.fourmy_menu import FourmyMenu
+from aiffel.channels.handlers import NO_FOURMY, Handlers
+from aiffel.db.models import ChannelIdentity, Connection, Membership
 from aiffel.db.session import farm_session, global_session
 from aiffel.farm_context import FarmContextService
+from aiffel.fourmy import FourmyConnectError
+from aiffel.orchestrator.agent import FOURMY_RECONNECT_WORKER
 from aiffel.pairing import PAIRING_MAX_ATTEMPTS, PairingError, PairingResult, PairingService
 from aiffel.vault import Keyring, SecretValue
-from tests.fakes import FakeEkylibre
+from tests.fake_fourmy import FOURMY_KEY, FOURMY_URL, FakeFourmy
+from tests.paired_farm import fourmy_service, identity, pair_farm
 
 Sessions = async_sessionmaker[AsyncSession]
-DEMO = EkylibreInstance("https://demo.ekylibre-dev.com", "demo")
-DOMAINS = ("ekylibre-dev.com",)
+WRONG_KEY = "fmy_mauvaise_0123456789abcd"
 
 
 @pytest.fixture
-async def clean(app_sessions: Sessions, owner_sessions: Sessions) -> None:
+async def clean(owner_sessions: Sessions) -> None:
     async with owner_sessions() as session, session.begin():
         await session.execute(
             text(
@@ -41,61 +43,44 @@ async def clean(app_sessions: Sessions, owner_sessions: Sessions) -> None:
 
 
 @pytest.fixture
-def fake() -> FakeEkylibre:
-    return FakeEkylibre()
+def fake(clean: None) -> FakeFourmy:
+    return FakeFourmy()
 
 
 @pytest.fixture
-async def pairing(
-    app_sessions: Sessions, keyring: Keyring, fake: FakeEkylibre, clean: None
-) -> AsyncIterator[PairingService]:
-    async with fake.client() as http:
-        yield PairingService(app_sessions, keyring, http, timedelta(minutes=15))
+def pairing(app_sessions: Sessions, keyring: Keyring, fake: FakeFourmy) -> PairingService:
+    return PairingService(
+        app_sessions,
+        keyring,
+        timedelta(minutes=15),
+        fourmy=fourmy_service(app_sessions, keyring, fake),
+    )
 
 
-async def _identity(sessions: Sessions, keyring: Keyring, chat: str) -> uuid.UUID:
-    service = IdentityService(SecretValue("sel"), keyring)
-    async with global_session(sessions) as session:
-        return (await service.resolve(session, "telegram", chat)).id
+async def _complete(pairing: PairingService, code: str, key: str = FOURMY_KEY) -> PairingResult:
+    return await pairing.complete_fourmy(code, FOURMY_URL, SecretValue(key))
 
 
-async def test_owner_then_worker_join_the_same_farm(
+async def test_owner_pairs_and_the_identity_is_linked(
     pairing: PairingService, app_sessions: Sessions, keyring: Keyring
 ) -> None:
-    chef = await _identity(app_sessions, keyring, "111")
-    owner = await pairing.complete(
-        await pairing.create_code(chef), DEMO, "chef@demo.fr", SecretValue("motdepasse-chef")
-    )
-    assert owner.farm_created and owner.role == "owner" and owner.farm_name == "Demo"
-
-    salarie = await _identity(app_sessions, keyring, "222")
-    worker = await pairing.complete(
-        await pairing.create_code(salarie), DEMO, "sal@demo.fr", SecretValue("motdepasse-sal")
-    )
-    assert worker.farm_id == owner.farm_id and not worker.farm_created
-    assert worker.role == "worker" and worker.user_id != owner.user_id
-
+    chef = await identity(app_sessions, keyring, "111")
+    owner = await _complete(pairing, await pairing.create_code(chef))
+    assert owner.farm_created and owner.role == "owner" and owner.farm_name == "GAEC des Essais"
     async with farm_session(app_sessions, owner.farm_id) as session:
         members = {m.user_id: m.role for m in await session.scalars(select(Membership))}
-        sources = {
-            s.data_type: (s.can_read, s.can_write) for s in await session.scalars(select(SourceMap))
-        }
-        connections = (await session.scalars(select(Connection))).all()
-    assert members == {owner.user_id: "owner", worker.user_id: "worker"}
-    assert sources["interventions"] == (True, True)
-    assert {c.external_account_id for c in connections} == {"1", "2"}
-
+        connector = (await session.scalars(select(Connection.connector))).one()
+    assert members == {owner.user_id: "owner"} and connector == "fourmy"
     async with global_session(app_sessions) as session:
-        identity = await session.get(ChannelIdentity, chef)
-    assert identity is not None and identity.user_id == owner.user_id
+        linked = await session.get(ChannelIdentity, chef)
+    assert linked is not None and linked.user_id == owner.user_id
 
 
-async def test_password_is_never_stored(
+async def test_the_key_is_never_stored_in_clear(
     pairing: PairingService, app_sessions: Sessions, owner_sessions: Sessions, keyring: Keyring
 ) -> None:
-    identity = await _identity(app_sessions, keyring, "333")
-    result = await pairing.complete(
-        await pairing.create_code(identity), DEMO, "chef@demo.fr", SecretValue("motdepasse-chef")
+    result = await _complete(
+        pairing, await pairing.create_code(await identity(app_sessions, keyring, "333"))
     )
     async with owner_sessions() as session:
         tables = (
@@ -103,93 +88,85 @@ async def test_password_is_never_stored(
                 text("SELECT tablename FROM pg_tables WHERE schemaname = 'aiffel'")
             )
         ).all()
-        parts = []
-        for table in tables:
-            parts.append(
-                await session.scalar(
-                    text(f"SELECT coalesce(string_agg(t::text, ' '), '') FROM aiffel.{table} t")
-                )
+        parts = [
+            await session.scalar(
+                text(f"SELECT coalesce(string_agg(t::text, ' '), '') FROM aiffel.{table} t")
             )
-        dump = " ".join(parts)
-    assert "motdepasse-chef" not in dump
-    assert "TOK-CHEF" not in dump  # le jeton n'est stocké que chiffré
-    assert "chef@demo.fr" not in dump  # l'email aussi
+            for table in tables
+        ]
+    assert FOURMY_KEY not in " ".join(parts)  # la clé n'est stockée que chiffrée
     assert result.farm_created
 
 
 async def test_code_is_single_use_and_bounded(
     pairing: PairingService, app_sessions: Sessions, keyring: Keyring
 ) -> None:
-    identity = await _identity(app_sessions, keyring, "444")
-    code = await pairing.create_code(identity)
-    await pairing.complete(code, DEMO, "chef@demo.fr", SecretValue("motdepasse-chef"))
+    who = await identity(app_sessions, keyring, "444")
+    code = await pairing.create_code(who)
+    await _complete(pairing, code)
     with pytest.raises(PairingError):
-        await pairing.complete(code, DEMO, "chef@demo.fr", SecretValue("motdepasse-chef"))
+        await _complete(pairing, code)
 
-    code = await pairing.create_code(identity)
+    code = await pairing.create_code(who)
     for _ in range(PAIRING_MAX_ATTEMPTS):
-        with pytest.raises(EkylibreAuthError):
-            await pairing.complete(code, DEMO, "chef@demo.fr", SecretValue("faux"))
+        with pytest.raises(FourmyConnectError):
+            await _complete(pairing, code, WRONG_KEY)
         await pairing.record_failure(code)
     with pytest.raises(PairingError):
         await pairing.check_code(code)
 
-    first = await pairing.create_code(identity)
-    await pairing.create_code(identity)  # un nouveau code annule le précédent
+    first = await pairing.create_code(who)
+    await pairing.create_code(who)  # un nouveau code annule le précédent
     with pytest.raises(PairingError):
         await pairing.check_code(first)
 
 
-async def test_expired_code(
-    app_sessions: Sessions, keyring: Keyring, fake: FakeEkylibre, clean: None
-) -> None:
-    async with fake.client() as http:
-        service = PairingService(app_sessions, keyring, http, timedelta(seconds=-1))
-        code = await service.create_code(await _identity(app_sessions, keyring, "555"))
-        with pytest.raises(PairingError):
-            await service.check_code(code)
+async def test_expired_code(app_sessions: Sessions, keyring: Keyring, clean: None) -> None:
+    service = PairingService(app_sessions, keyring, timedelta(seconds=-1))
+    code = await service.create_code(await identity(app_sessions, keyring, "555"))
+    with pytest.raises(PairingError):
+        await service.check_code(code)
 
 
-async def test_commands_and_reconnection(
-    pairing: PairingService, app_sessions: Sessions, keyring: Keyring, fake: FakeEkylibre
-) -> None:
-    identity = await _identity(app_sessions, keyring, "666")
-    result = await pairing.complete(
-        await pairing.create_code(identity), DEMO, "chef@demo.fr", SecretValue("motdepasse-chef")
+def _command(name: str, chat: str) -> InboundMessage:
+    return InboundMessage(
+        channel="telegram",
+        external_user_id=chat,
+        external_chat_id=chat,
+        kind=InboundKind.COMMAND,
+        command=name,
     )
+
+
+async def test_farm_summary_reads_fourmy_and_a_refused_key_is_reported(
+    app_sessions: Sessions, keyring: Keyring, clean: None
+) -> None:
+    farm = await pair_farm(app_sessions, keyring, owner_chat="666", worker_chat="667")
+    assert farm.worker is not None
     handlers = Handlers(
-        pairing, FarmContextService(app_sessions, keyring, pairing.http), "https://app.aiffel.org"
+        farm.pairing,
+        FarmContextService(app_sessions, keyring),
+        "https://app.aiffel.org",
+        fourmy=FourmyMenu(farm.pairing, farm.fourmy, "https://app.aiffel.org"),
     )
-    caller = Caller(identity_id=identity, user_id=result.user_id)
+    owner = Caller(identity_id=farm.owner.identity_id, user_id=farm.owner.user_id)
+    worker = Caller(identity_id=farm.worker.identity_id, user_id=farm.worker.user_id)
 
-    def command(name: str) -> InboundMessage:
-        return InboundMessage(
-            channel="telegram",
-            external_user_id="666",
-            external_chat_id="666",
-            kind=InboundKind.COMMAND,
-            command=name,
-        )
+    [summary] = await handlers.paired(owner, _command("ferme", "666"))
+    assert "Ferme GAEC des Essais (exploitant)" in summary.text and "2 parcelle(s)" in summary.text
+    assert "• Grands Champs" in summary.text and "Source : Fourmy" in summary.text
+    [started] = await handlers.paired(owner, _command("start", "666"))
+    assert "connecté à la ferme GAEC des Essais" in started.text
 
-    [summary] = await handlers.paired(caller, command("ferme"))
-    assert "Ferme Demo (exploitant)" in summary.text
-    assert "• Grands Champs" in summary.text and "Source : Ekylibre" in summary.text
-
-    fake.revoked.add("TOK-CHEF")  # déconnexion depuis le mobile : jeton partagé remis à zéro
-    [refused] = await handlers.paired(caller, command("ferme"))
-    assert refused.text == RECONNECT
-    async with farm_session(app_sessions, result.farm_id) as session:
-        connection = (await session.scalars(select(Connection))).one()
-    assert connection.status == "needs_reconnect"
-
-    [invite] = await handlers.paired(caller, command("start"))
-    assert invite.buttons and invite.buttons[0][0].url
-    code = invite.buttons[0][0].url.split("c=", 1)[1]
-    fake.revoked.clear()
-    again = await pairing.complete(code, DEMO, "chef@demo.fr", SecretValue("motdepasse-chef"))
-    assert again.user_id == result.user_id and again.farm_id == result.farm_id
-    async with farm_session(app_sessions, result.farm_id) as session:
-        assert (await session.scalars(select(Connection))).one().status == "active"
+    farm.fake.revoked = True  # clé révoquée dans Fourmy
+    [refused] = await handlers.paired(worker, _command("ferme", "667"))
+    assert refused.text == FOURMY_RECONNECT_WORKER
+    status = await farm.fourmy.status(farm.owner.farm_id)
+    assert status is not None and status.status == "needs_reconnect"
+    [again] = await handlers.paired(owner, _command("ferme", "666"))
+    assert again.text == NO_FOURMY  # plus de clé active : rien n'est appelé
+    [menu] = await handlers.paired(owner, _command("start", "666"))
+    assert menu.buttons  # /start renvoie l'exploitant vers une nouvelle clé (/fourmy)
 
 
 # --- Page web ---
@@ -203,7 +180,7 @@ async def web(pairing: PairingService) -> AsyncIterator[tuple[AsyncClient, list[
         notified.append(result)
 
     app = FastAPI()
-    app.include_router(web_router(pairing, DOMAINS, on_paired, secure_cookies=False))
+    app.include_router(web_router(pairing, on_paired, secure_cookies=False))
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client, notified
 
@@ -218,53 +195,20 @@ async def _form(client: AsyncClient, code: str) -> str:
     return match.group(1)
 
 
-async def test_web_pairing_flow(
+async def test_web_rejects_bad_csrf_and_private_addresses(
     web: tuple[AsyncClient, list[PairingResult]],
     pairing: PairingService,
     app_sessions: Sessions,
     keyring: Keyring,
-    capsys: pytest.CaptureFixture[str],
+    fake: FakeFourmy,
 ) -> None:
     client, notified = web
-    code = await pairing.create_code(await _identity(app_sessions, keyring, "777"))
-    csrf = await _form(client, code)
-    form = {"c": code, "csrf": csrf, "instance": "demo.ekylibre-dev.com", "email": "chef@demo.fr"}
-
-    wrong = await client.post("/connect", data={**form, "password": "faux"})
-    assert wrong.status_code == 401 and "incorrect" in wrong.text
-    assert "faux" not in wrong.text  # le mot de passe n'est jamais réaffiché
-
-    csrf = re.search(r'name="csrf" value="([^"]+)"', wrong.text).group(1)  # type: ignore[union-attr]
-    done = await client.post("/connect", data={**form, "csrf": csrf, "password": "motdepasse-chef"})
-    assert done.status_code == 200 and "Demo" in done.text
-    assert len(notified) == 1 and notified[0].role == "owner"
-    assert "motdepasse-chef" not in capsys.readouterr().out
-
-    reused = await client.get("/connect", params={"c": code})
-    assert reused.status_code == 410
-
-
-async def test_web_rejects_bad_csrf_and_foreign_instance(
-    web: tuple[AsyncClient, list[PairingResult]],
-    pairing: PairingService,
-    app_sessions: Sessions,
-    keyring: Keyring,
-    fake: FakeEkylibre,
-) -> None:
-    client, notified = web
-    code = await pairing.create_code(await _identity(app_sessions, keyring, "888"))
+    code = await pairing.create_code(await identity(app_sessions, keyring, "888"))
     csrf = await _form(client, code)
 
     client.cookies.set(CSRF_COOKIE, "autre", path="/connect")
     forged = await client.post(
-        "/connect",
-        data={
-            "c": code,
-            "csrf": csrf,
-            "instance": "demo.ekylibre-dev.com",
-            "email": "x",
-            "password": "y",
-        },
+        "/connect", data={"c": code, "csrf": csrf, "url": FOURMY_URL, "key": FOURMY_KEY}
     )
     assert forged.status_code == 400
 
@@ -272,16 +216,10 @@ async def test_web_rejects_bad_csrf_and_foreign_instance(
     csrf = await _form(client, code)
     ssrf = await client.post(
         "/connect",
-        data={
-            "c": code,
-            "csrf": csrf,
-            "instance": "169.254.169.254",
-            "email": "x",
-            "password": "y",
-        },
+        data={"c": code, "csrf": csrf, "url": "http://169.254.169.254", "key": FOURMY_KEY},
     )
     assert ssrf.status_code == 422
-    assert not fake.requests and not notified  # aucun appel sortant n'a été fait
+    assert not fake.api_keys and not notified  # aucun appel sortant n'a été fait
 
 
 async def test_web_unknown_code(web: tuple[AsyncClient, list[PairingResult]]) -> None:

@@ -15,7 +15,7 @@ from aiffel.db.session import farm_session, global_session
 from aiffel.farm_context import FarmContextService, FarmRef
 from aiffel.memory import FarmMemoryError, MemoryService
 from aiffel.pairing import PairingResult
-from tests.fakes import FakeEkylibre
+from tests.fake_fourmy import FakeFourmy
 from tests.integration.test_orchestrator import (
     ScriptedProvider,
     Sessions,
@@ -24,7 +24,7 @@ from tests.integration.test_orchestrator import (
     tool_turn,
 )
 
-Paired = tuple[PairingResult, FakeEkylibre, FarmContextService]
+Paired = tuple[PairingResult, FakeFourmy, FarmContextService]
 
 
 def _text(text: str) -> InboundMessage:
@@ -68,16 +68,18 @@ def _handlers(farms: FarmContextService, memory: MemoryService) -> Handlers:
 async def test_the_agent_proposes_an_alias_that_counts_only_once_confirmed(
     app_sessions: Sessions, paired: Paired
 ) -> None:
-    result, _fake, farms = paired
+    result, fake, farms = paired
     memory = MemoryService(app_sessions)
     caller, farm = _owner(result)
     provider = ScriptedProvider(
-        tool_turn(("memoire_proposer_alias", {"nom_usuel": "les grands", "parcelle": "P12"})),
+        tool_turn(
+            ("memoire_proposer_alias", {"nom_usuel": "les grands", "parcelle": "grands champs"})
+        ),
         final("C'est la parcelle Grands Champs."),
     )
-    replies = await _orchestrator(app_sessions, farms, provider, memory=memory).run_turn(
-        caller, farm, _text("j'ai labouré les grands")
-    )
+    replies = await _orchestrator(
+        app_sessions, farms, provider, memory=memory, fourmy=fake
+    ).run_turn(caller, farm, _text("j'ai labouré les grands"))
     assert replies[0].text == "C'est la parcelle Grands Champs."
     question = replies[-1]
     assert question.text == "🧠 Je retiens pour la ferme : « les grands » = Grands Champs ?"
@@ -97,19 +99,19 @@ async def test_the_agent_proposes_an_alias_that_counts_only_once_confirmed(
 async def test_an_unknown_parcel_or_a_known_alias_is_not_proposed(
     app_sessions: Sessions, paired: Paired
 ) -> None:
-    result, _fake, farms = paired
+    result, fake, farms = paired
     memory = MemoryService(app_sessions)
     caller, farm = _owner(result)
     provider = ScriptedProvider(
-        tool_turn(("memoire_proposer_alias", {"nom_usuel": "le bout", "parcelle": "P99"})),
+        tool_turn(("memoire_proposer_alias", {"nom_usuel": "le bout", "parcelle": "Le Bout"})),
         final("Je ne trouve pas cette parcelle."),
     )
-    replies = await _orchestrator(app_sessions, farms, provider, memory=memory).run_turn(
-        caller, farm, _text("le bout")
-    )
+    replies = await _orchestrator(
+        app_sessions, farms, provider, memory=memory, fourmy=fake
+    ).run_turn(caller, farm, _text("le bout"))
     assert len(replies) == 1 and "introuvable" in str(provider.calls[1]["messages"][-1])
 
-    # Même nom que celui d'Ekylibre : rien à retenir.
+    # Même nom que celui de la parcelle : rien à retenir.
     assert await memory.propose_alias(result.farm_id, "la noue", "La Noue") is None
     first = await memory.propose_alias(result.farm_id, "Bas-champ", "La Noue")
     assert first is not None

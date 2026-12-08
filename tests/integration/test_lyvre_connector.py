@@ -63,7 +63,11 @@ async def test_connect_stores_the_key_encrypted_with_its_domains(env: Env) -> No
         ).one()
         assert LYVRE_KEY.encode() not in secret.ciphertext
         audit = (
-            await session.scalars(select(AuditLog).where(AuditLog.action == "connection.created"))
+            await session.scalars(
+                select(AuditLog).where(
+                    AuditLog.action == "connection.created", AuditLog.target.like("lyvre:%")
+                )
+            )
         ).one()
         assert LYVRE_KEY not in str(audit.details) and audit.details["writes"] == ["purchases"]
 

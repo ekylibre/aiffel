@@ -1,8 +1,10 @@
 # Aiffel
 
-Orchestrateur conversationnel pour l'exploitation agricole : l'agriculteur parle à ses agents sur Telegram
-(puis sur le web et le mobile), et Aiffel lit et écrit dans les logiciels de la ferme (Fourmy, Lyvre,
-Lexicon…) avec une validation humaine avant chaque écriture.
+Orchestrateur conversationnel pour l'exploitation agricole : l'agriculteur parle à Duke 🦉, son
+assistant, sur Telegram (puis sur le web et le mobile). Aiffel lit les logiciels de la ferme
+(Fourmy pour la gestion agricole, Lyvre pour la comptabilité, Lexicon pour le référentiel public)
+et n'y écrit jamais directement : il y dépose des propositions et des brouillons que l'agriculteur
+valide dans le logiciel lui-même.
 
 Aiffel s'utilise de deux façons :
 

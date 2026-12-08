@@ -52,7 +52,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(
             web_router(
                 services.pairing,
-                settings.ekylibre_allowed_domains,
                 services.notify_paired,
                 secure_cookies=settings.public_base_url.startswith("https://"),
                 fourmy_default_url=settings.fourmy_default_url,

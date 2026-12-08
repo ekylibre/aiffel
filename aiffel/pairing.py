@@ -1,20 +1,10 @@
-"""Appairage d'un compte de messagerie avec une ferme : Fourmy (T2, ADR-13) ou Ekylibre (ADR-07).
-
-Fourmy (mode libre, conception T2 §7) : sur la page, l'exploitant donne l'adresse de Fourmy et une
-clé ``fmy_…`` de sa ferme. La ferme d'Aiffel est créée (ou retrouvée) d'après la ferme Fourmy ; la
-personne en devient exploitante (:data:`FIRST_MEMBER_ROLE`, hypothèse H1), puis invite ses
-salariés avec ``/inviter`` (code ``invite``, 48 h, usage unique).
-
-Ekylibre (ancien raccordement, retiré au lot F6) :
+"""Appairage d'un compte de messagerie avec une ferme, par Fourmy (T2, ADR-13).
 
 1. ``/start`` sur Telegram : un code à usage unique (haché en base) et un lien vers la page web.
-2. Sur la page, l'utilisateur donne l'adresse de sa ferme, son email et son mot de passe Ekylibre.
-3. Aiffel obtient le ``simple-token`` et ne garde que lui, chiffré ; le mot de passe est oublié.
-4. Ferme, utilisateur, adhésion, connexion et secrets sont créés ou mis à jour en une transaction,
-   et le compte de messagerie est relié à l'utilisateur.
-
-Un salarié qui se connecte à la même instance rejoint la ferme existante ; une même personne qui se
-reconnecte (jeton refusé, nouveau téléphone) retrouve son utilisateur.
+2. Sur la page, l'exploitant donne l'adresse de Fourmy et une clé ``fmy_…`` de sa ferme.
+3. La ferme d'Aiffel est créée (ou retrouvée) d'après la ferme Fourmy ; la personne en devient
+   exploitante (:data:`FIRST_MEMBER_ROLE`, hypothèse H1), puis invite ses salariés avec
+   ``/inviter`` (code ``invite``, 48 h, usage unique).
 """
 
 import hashlib
@@ -24,25 +14,20 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-import httpx
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from aiffel.connectors.ekylibre.auth import EkylibreInstance, SimpleTokenAuth
-from aiffel.connectors.ekylibre.client import EkylibreClient, EkylibreError
 from aiffel.db import audit
 from aiffel.db.models import (
     ChannelIdentity,
-    Connection,
     Farm,
     Membership,
     PairingCode,
-    SourceMap,
     User,
 )
 from aiffel.db.session import farm_session, global_session
 from aiffel.fourmy import FourmyService
-from aiffel.vault import Keyring, SecretStore, SecretValue
+from aiffel.vault import Keyring, SecretValue
 from aiffel.vault.crypto import new_wrapped_data_key
 
 PAIRING_MAX_ATTEMPTS = 5
@@ -76,18 +61,6 @@ EXPIRED = {
 EXPIRED_OTHER = "Ce lien n'est plus valable. Redemandez-le à Aiffel sur Telegram."
 # Appelé dans la transaction qui crée une ferme : hook des extensions (``on_farm_created``).
 FarmCreatedHook = Callable[[AsyncSession, uuid.UUID], Awaitable[None]]
-CONNECTOR = "ekylibre"
-# Noms de types de secrets (pas des secrets).
-SECRET_TOKEN = "simple_token"  # noqa: S105
-SECRET_EMAIL = "account_email"  # noqa: S105
-
-# Sources par défaut d'une ferme raccordée à Ekylibre (F-CON-4).
-DEFAULT_SOURCES = {
-    "cultivable_zones": (True, False),
-    "products": (True, False),
-    "interventions": (True, True),
-    "activity_productions": (True, False),
-}
 
 
 class PairingError(Exception):
@@ -114,7 +87,6 @@ class PairingResult:
 class PairingService:
     sessions: async_sessionmaker[AsyncSession]
     keyring: Keyring
-    http: httpx.AsyncClient
     ttl: timedelta = timedelta(minutes=15)
     on_farm_created: FarmCreatedHook | None = None
     fourmy: FourmyService | None = None
@@ -326,96 +298,6 @@ class PairingService:
         identity.user_id, identity.paired_at = user_id, datetime.now(UTC)
         return user_id
 
-    async def complete(
-        self, code: str, instance: EkylibreInstance, email: str, password: SecretValue
-    ) -> PairingResult:
-        identity_id = await self.check_code(code)
-        auth = SimpleTokenAuth()
-        credentials = await auth.login(self.http, instance, email, password)
-        client = EkylibreClient(self.http, auth, instance, credentials)
-        try:
-            me = await client.me()
-            profile = await client.profile()
-        except EkylibreError:
-            raise PairingError(
-                "Connexion acceptée, mais impossible de lire votre profil Ekylibre."
-            ) from None
-
-        account_id = str(me.get("id"))
-        role = "owner" if profile.get("administrator") else "worker"
-        display_name = str(me.get("full_name") or "Utilisateur")[:200]
-
-        async with global_session(self.sessions) as session:
-            existing = await session.scalar(
-                text("SELECT aiffel.farm_of_instance(:c, :u, :t)"),
-                {"c": CONNECTOR, "u": instance.base_url, "t": instance.tenant},
-            )
-        farm_id: uuid.UUID = existing or uuid.uuid4()
-
-        async with farm_session(self.sessions, farm_id) as session:
-            # Les tables globales (codes, identités, utilisateurs) restent accessibles ici :
-            # tout l'appairage tient en une transaction.
-            pairing = await session.get(PairingCode, _hash_code(code), with_for_update=True)
-            if pairing is None or pairing.used_at is not None or pairing.purpose != PURPOSE_PAIR:
-                raise PairingError("Ce lien vient d'être utilisé. Envoyez /start pour recommencer.")
-            pairing.used_at = datetime.now(UTC)
-
-            farm = await session.get(Farm, farm_id)
-            farm_created = farm is None
-            if farm is None:
-                farm = Farm(
-                    id=farm_id,
-                    name=instance.tenant.replace("-", " ").title(),
-                    data_key_enc=new_wrapped_data_key(self.keyring, farm_id),
-                )
-                session.add(farm)
-                await session.flush()
-                if self.on_farm_created is not None:
-                    await self.on_farm_created(session, farm_id)
-
-            identity = await session.get(ChannelIdentity, identity_id)
-            if identity is None:  # impossible : clé étrangère du code ; défense en profondeur
-                raise PairingError("Compte de messagerie introuvable. Envoyez /start.")
-            user_id = await self._find_user(session, identity, account_id)
-            if user_id is None:
-                user = User(display_name=display_name, locale=str(me.get("locale") or "fr")[:10])
-                session.add(user)
-                await session.flush()
-                user_id = user.id
-            identity.user_id, identity.paired_at = user_id, datetime.now(UTC)
-
-            await self._upsert_membership(session, farm_id, user_id, role)
-            connection = await self._upsert_connection(
-                session, farm_id, user_id, instance, account_id
-            )
-            store = SecretStore(self.keyring)
-            await store.put(session, farm_id, connection.id, SECRET_TOKEN, credentials.token)
-            await store.put(session, farm_id, connection.id, SECRET_EMAIL, credentials.email)
-            await self._default_sources(session, farm_id, connection.id)
-            await audit.append(
-                session,
-                farm_id,
-                "connection.paired",
-                actor_user_id=user_id,
-                target=f"{CONNECTOR}:{instance.tenant}",
-                details={"role": role, "farm_created": farm_created},
-            )
-            farm_name = farm.name
-
-        return PairingResult(farm_id, farm_name, user_id, identity_id, role, farm_created)
-
-    @staticmethod
-    async def _find_user(
-        session: AsyncSession, identity: ChannelIdentity, account_id: str
-    ) -> uuid.UUID | None:
-        if identity.user_id is not None:
-            return identity.user_id
-        return await session.scalar(
-            select(Connection.user_id).where(
-                Connection.connector == CONNECTOR, Connection.external_account_id == account_id
-            )
-        )
-
     @staticmethod
     async def _upsert_membership(
         session: AsyncSession, farm_id: uuid.UUID, user_id: uuid.UUID, role: str
@@ -427,54 +309,4 @@ class PairingService:
             session.add(Membership(farm_id=farm_id, user_id=user_id, role=role))
         else:
             membership.role = role
-        await session.flush()
-
-    @staticmethod
-    async def _upsert_connection(
-        session: AsyncSession,
-        farm_id: uuid.UUID,
-        user_id: uuid.UUID,
-        instance: EkylibreInstance,
-        account_id: str,
-    ) -> Connection:
-        connection = await session.scalar(
-            select(Connection).where(
-                Connection.connector == CONNECTOR,
-                Connection.user_id == user_id,
-                Connection.base_url == instance.base_url,
-            )
-        )
-        if connection is None:
-            connection = Connection(
-                farm_id=farm_id,
-                user_id=user_id,
-                connector=CONNECTOR,
-                base_url=instance.base_url,
-                tenant=instance.tenant,
-                external_account_id=account_id,
-            )
-            session.add(connection)
-        else:
-            connection.status, connection.external_account_id = "active", account_id
-        await session.flush()
-        return connection
-
-    @staticmethod
-    async def _default_sources(
-        session: AsyncSession, farm_id: uuid.UUID, connection_id: uuid.UUID
-    ) -> None:
-        known = set(
-            await session.scalars(select(SourceMap.data_type).where(SourceMap.farm_id == farm_id))
-        )
-        for data_type, (can_read, can_write) in DEFAULT_SOURCES.items():
-            if data_type not in known:
-                session.add(
-                    SourceMap(
-                        farm_id=farm_id,
-                        data_type=data_type,
-                        connection_id=connection_id,
-                        can_read=can_read,
-                        can_write=can_write,
-                    )
-                )
         await session.flush()

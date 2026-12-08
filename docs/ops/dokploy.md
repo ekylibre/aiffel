@@ -4,7 +4,7 @@ Guide court pour poser Aiffel sur le projet Dokploy `aiffel` / env `production`
 (serveur `seconde-nature.cloud`, accès `ssh lavz`, DNS `aiffel.org` chez Gandi).
 
 Rappel sécurité : la **clé maître** (`AIFFEL_MASTER_KEY`) chiffre tous les secrets des fermes
-(jetons Ekylibre, clés LLM). **La perdre les rend tous illisibles.** Garder une copie hors ligne,
+(clés Fourmy et Lyvre, clés LLM). **La perdre les rend tous illisibles.** Garder une copie hors ligne,
 pas dans Dokploy seul.
 
 ## 1. Pré-requis à faire une fois
@@ -50,8 +50,8 @@ Toutes se saisissent dans l'onglet « Environment » de Dokploy, pas dans `.env`
 
 Variables facultatives (valeur par défaut dans `compose.dokploy.yml`) :
 `AIFFEL_LOG_LEVEL`, `AIFFEL_LLM_PROVIDER`, `AIFFEL_LLM_MODEL`, `AIFFEL_LLM_EFFORT`,
-`AIFFEL_EKYLIBRE_ALLOWED_DOMAINS`, `AIFFEL_STT_ENABLED`, `AIFFEL_LYVRE_DEFAULT_URL`,
-`AIFFEL_LYVRE_ALLOWED_DOMAINS` (à passer dans `compose.dokploy.yml` si on change leurs défauts).
+`AIFFEL_STT_ENABLED`, `AIFFEL_FOURMY_DEFAULT_URL`, `AIFFEL_FOURMY_ALLOWED_DOMAINS`,
+`AIFFEL_LYVRE_DEFAULT_URL`, `AIFFEL_LYVRE_ALLOWED_DOMAINS`.
 
 ### Aiffel en ligne : client du billing
 
@@ -110,8 +110,8 @@ redéploiements. Pour une sauvegarde, voir §5.
    ```bash
    curl -fsS "https://api.telegram.org/bot$AIFFEL_TELEGRAM_BOT_TOKEN/getWebhookInfo"
    ```
-4. **Essai bout en bout** : `/start` au bot, suivre le lien, raccorder un compte Ekylibre
-   `demo.ekylibre-dev.com`, puis `/ferme` renvoie les parcelles.
+4. **Essai bout en bout** : `/start` au bot, suivre le lien, coller l'adresse de Fourmy et une
+   clé `fmy_…` de test, puis `/ferme` renvoie les parcelles lues dans Fourmy.
 
 ## 4. Mises à jour
 

@@ -221,9 +221,9 @@ def build_services(settings: Settings | None = None) -> Services:
     engine = make_engine(database_url)
     sessions = make_sessionmaker(engine)
     keyring = Keyring.parse(master_key)
-    # Pas de redirection suivie : une instance Ekylibre ne doit pas renvoyer ailleurs (SSRF).
+    # Pas de redirection suivie : une adresse vérifiée ne doit pas renvoyer ailleurs (SSRF).
     http = httpx.AsyncClient(timeout=20.0, follow_redirects=False)
-    farms = FarmContextService(sessions, keyring, http)
+    farms = FarmContextService(sessions, keyring)
     lexicon = LexiconClient(settings.lexicon_mcp_url)
     lyvre = LyvreService(sessions, keyring, http, settings.lyvre_allowed_domains)
     fourmy = FourmyService(sessions, keyring, settings.fourmy_allowed_domains)
@@ -234,7 +234,6 @@ def build_services(settings: Settings | None = None) -> Services:
     pairing = PairingService(
         sessions,
         keyring,
-        http,
         timedelta(minutes=settings.pairing_code_ttl_minutes),
         fourmy=fourmy,
     )

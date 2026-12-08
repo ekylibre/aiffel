@@ -52,7 +52,7 @@ async def test_visitors_are_enrolled_warned_then_answered_and_reset(
     async with httpx.AsyncClient() as http:
         handlers = Handlers(
             None,  # type: ignore[arg-type]  # jamais d'appairage pour la démo
-            FarmContextService(app_sessions, keyring, http),
+            FarmContextService(app_sessions, keyring),
             "https://demo.aiffel.org",
             assistant,
             extensions=[Extension(name="demo", on_unpaired=visitors.on_unpaired)],

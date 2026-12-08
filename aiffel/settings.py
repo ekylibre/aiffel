@@ -13,8 +13,6 @@ class Settings(BaseSettings):
     env: Literal["dev", "test", "production"] = "dev"
     log_level: str = "INFO"
     public_base_url: str = "http://localhost:8000"
-    # Domaines Ekylibre acceptés pour le raccordement (sous-domaine = tenant de la ferme).
-    ekylibre_allowed_domains: tuple[str, ...] = ("ekylibre-dev.com", "ekylibre.com")
     pairing_code_ttl_minutes: int = 15
     # Lyvre (comptabilité, T4) : adresse proposée et domaines acceptés pour l'installation.
     lyvre_default_url: str = "https://app.lyvre.org"
