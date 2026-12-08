@@ -31,7 +31,8 @@ log = structlog.get_logger()
 MAX_RESULT_CHARS = 20_000
 TOOL_TIMEOUT_S = 30.0
 Role = Literal["owner", "worker"]
-Requirement = Literal["ekylibre", "lexicon", "plantnet", "lyvre"]
+# « farm_data » : une source des données de la ferme, Fourmy ou (jusqu'au lot F6) Ekylibre.
+Requirement = Literal["ekylibre", "fourmy", "farm_data", "lexicon", "plantnet", "lyvre"]
 
 
 class ToolFailure(Exception):
@@ -44,6 +45,10 @@ class LexiconLike(Protocol):
 
 class LyvreLike(Protocol):
     async def call(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]: ...
+
+
+class FourmyLike(Protocol):
+    async def call(self, name: str, arguments: dict[str, Any]) -> Any: ...
 
 
 class PlantNetLike(Protocol):
@@ -82,6 +87,11 @@ class ToolContext:
     lyvre_domains: frozenset[str] = frozenset()
     # Clé Lyvre refusée pendant le tour : connexion à refaire après la réponse.
     lyvre_refused: bool = False
+    # Fourmy (gestion de la ferme) : client de la ferme et outils que Fourmy expose à sa clé.
+    fourmy: FourmyLike | None = None
+    fourmy_tools: frozenset[str] = frozenset()
+    # Clé Fourmy refusée pendant le tour : connexion à refaire après la réponse.
+    fourmy_refused: bool = False
     # Tour en cours (journal des extensions) et nombre d'appels d'outils qu'il a faits.
     turn_id: uuid.UUID = field(default_factory=uuid.uuid4)
     tool_calls: int = 0
@@ -90,6 +100,11 @@ class ToolContext:
         if requirement == "lyvre":
             open_domain = domain in (None, "*") or domain in self.lyvre_domains
             return self.lyvre is not None and open_domain
+        if requirement == "fourmy":
+            open_tool = domain is None or domain in self.fourmy_tools
+            return self.fourmy is not None and open_tool
+        if requirement == "farm_data":
+            return self.fourmy is not None or self.ekylibre is not None
         if requirement == "ekylibre":
             return self.ekylibre is not None
         if requirement == "lexicon":
