@@ -19,10 +19,11 @@ PREFIX = "lyvre"
 OWNER_ONLY = "Seul l'exploitant de la ferme raccorde la comptabilité Lyvre."
 INTRO = (
     "Lyvre tient la comptabilité de la ferme. Une fois raccordé, je réponds aux questions de "
-    "l'exploitant sur les achats, les ventes, la banque, la TVA, la MSA ou les marges, en lecture "
-    "seule : je n'écris jamais dans Lyvre.\n"
-    "Dans Lyvre, créez une clé d'API (Configuration, puis Accès API) en lecture seule, puis "
-    "enregistrez-la ici."
+    "l'exploitant sur les achats, les ventes, la banque, la TVA, la MSA ou les marges.\n"
+    "Dans Lyvre, créez une clé d'API (Configuration, puis Accès API), puis enregistrez-la ici. "
+    "Cochez la lecture des domaines utiles ; cochez aussi l'écriture des Achats si vous voulez "
+    "que je saisisse vos factures (en photo) en brouillons, que vous vérifiez dans Lyvre : je ne "
+    "comptabilise jamais rien."
 )
 
 
@@ -51,7 +52,8 @@ class LyvreMenu:
         text = (
             f"✅ Comptabilité Lyvre raccordée : « {status.structure} » ({status.base_url}).\n"
             f"Domaines lus : {domains_text(status.reads)}.\n"
-            "Posez-moi vos questions (dépenses, trésorerie, TVA, MSA…)."
+            + (f"Brouillons : {domains_text(status.writes)}.\n" if status.writes else "")
+            + "Posez-moi vos questions (dépenses, trésorerie, TVA, MSA…)."
         )
         replies = await self._link(caller, text, "Changer de clé")
         replies[-1].buttons.append([Button(label="Déconnecter Lyvre", data=f"{PREFIX}:off")])

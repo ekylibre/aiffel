@@ -121,8 +121,9 @@ def lyvre_router(
         )
         if account.writes:
             summary += (
-                " Cette clé peut aussi écrire dans Lyvre : Aiffel ne s'en servira pas, mais une "
-                "clé en lecture seule est plus prudente."
+                f" Brouillons possibles : {domains_text(account.writes)}. Duke pourra y saisir des "
+                "brouillons (factures d'achat, écritures), jamais comptabilisés : vous les "
+                "vérifiez dans Lyvre."
             )
         try:
             await notify(identity_id, f"{summary} Posez-moi vos questions de comptabilité.")

@@ -1,12 +1,15 @@
-"""Client de Lyvre (comptabilité, paie) en lecture seule (T4, ADR-10).
+"""Client de Lyvre (comptabilité, paie) : lecture, et brouillons à vérifier (T4, F5, ADR-12).
 
 Lyvre ouvre une structure à un agent par une **clé d'API** (``lyv_…``) rattachée à un utilisateur
 et limitée à des domaines (Comptabilité, Banque, Achats…). Aiffel appelle les outils d'agent de
 Lyvre par REST (``GET /api/v1/agent/tools``, ``POST /api/v1/agent/tools/<outil>``), le même
 registre que son serveur MCP. Règles :
 
-- **Lecture seule** : seuls les outils de ``tool_schemas.json`` (instantané des outils de lecture
-  de Lyvre) peuvent être appelés ; tout autre nom est refusé ici, avant le réseau.
+- **Liste fermée** : les outils de lecture de ``tool_schemas.json`` et les brouillons qu'il marque
+  ``draft`` et que liste ``DEPOSITS`` (facture d'achat, écriture au brouillard, fournisseur à
+  vérifier, pièce jointe), plus le dépôt d'une pièce (``upload_file``). Tout autre nom est refusé
+  ici, avant le réseau. Rien n'est comptabilisé ni validé par Aiffel : l'utilisateur vérifie dans
+  Lyvre.
 - La clé n'apparaît que dans l'en-tête ``Authorization`` : jamais dans un journal, une URL ou un
   message d'erreur. Les journaux ne portent que l'outil, le statut et la durée.
 - Erreurs : 401 → :class:`LyvreAuthError` (clé révoquée ou expirée : connexion à refaire) ; 403,
@@ -25,6 +28,7 @@ from urllib.parse import urlsplit
 import httpx
 import structlog
 
+from aiffel.tools.deposits import deposit_tools
 from aiffel.vault import SecretValue
 
 log = structlog.get_logger()
@@ -32,7 +36,15 @@ log = structlog.get_logger()
 TOOL_SCHEMAS: dict[str, dict[str, Any]] = json.loads(
     (Path(__file__).resolve().parent / "tool_schemas.json").read_text(encoding="utf-8")
 )
-READ_TOOLS = frozenset(TOOL_SCHEMAS)
+READ_TOOLS = frozenset(n for n, s in TOOL_SCHEMAS.items() if not s.get("draft"))
+# Brouillons : marqués dans l'instantané **et** listés dans DEPOSITS (les deux sont exigés).
+DRAFT_TOOLS = frozenset(n for n, s in TOOL_SCHEMAS.items() if s.get("draft")) & deposit_tools(
+    "lyvre"
+)
+CALLABLE_TOOLS = READ_TOOLS | DRAFT_TOOLS
+UPLOAD = "upload_file"
+UPLOAD_MAX_BYTES = 10 * 1024 * 1024
+UPLOAD_MIMES = frozenset({"image/jpeg", "image/png", "application/pdf"})
 # Domaine des outils toujours ouverts (contexte du dossier, calculettes).
 ALWAYS = "*"
 TIMEOUT = httpx.Timeout(20.0, connect=5.0)
@@ -104,19 +116,43 @@ class LyvreClient:
         return LyvreAccount(str(structure)[:100], frozenset(reads), frozenset(writes))
 
     async def call(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        """Résultat d'un outil de lecture de Lyvre."""
-        if name not in READ_TOOLS:
-            # Défense en profondeur : aucun chemin d'écriture, même si la clé en a le droit.
+        """Résultat d'un outil de lecture ou d'un brouillon de Lyvre."""
+        if name not in CALLABLE_TOOLS:
+            # Défense en profondeur : rien hors lecture et brouillons, même si la clé en a le droit.
             log.warning("lyvre.write_refused", tool=name)
-            raise LyvreError(f"Outil Lyvre « {name} » non autorisé : Aiffel lit seulement.")
+            raise LyvreError(
+                f"Outil Lyvre « {name} » non autorisé : Aiffel lit et dépose des brouillons "
+                "seulement."
+            )
         body = await self._request("POST", f"/api/v1/agent/tools/{name}", name, json=arguments)
         result = body.get("result")
         if not isinstance(result, dict):
             raise LyvreError("Réponse inattendue de Lyvre.")
         return result
 
+    async def upload_file(self, body: bytes, filename: str, mime: str) -> dict[str, Any]:
+        """Dépose une pièce (PDF, JPEG, PNG, 10 Mo au plus) ; Lyvre rend un ``file_token``."""
+        if UPLOAD not in deposit_tools("lyvre"):
+            raise LyvreError("Dépôt de pièce non autorisé.")
+        if mime not in UPLOAD_MIMES:
+            raise LyvreError("Pièce non acceptée par Lyvre : PDF, JPEG ou PNG seulement.")
+        if not body or len(body) > UPLOAD_MAX_BYTES:
+            raise LyvreError("Pièce vide ou trop volumineuse (10 Mo au plus).")
+        result = await self._request(
+            "POST", "/api/v1/agent/files", UPLOAD, files={"file": (filename, body, mime)}
+        )
+        if not isinstance(result.get("file_token"), str):
+            raise LyvreError("Réponse inattendue de Lyvre.")
+        return result
+
     async def _request(
-        self, method: str, path: str, label: str, *, json: dict[str, Any] | None = None
+        self,
+        method: str,
+        path: str,
+        label: str,
+        *,
+        json: dict[str, Any] | None = None,
+        files: dict[str, tuple[str, bytes, str]] | None = None,
     ) -> dict[str, Any]:
         started = time.monotonic()
         try:
@@ -124,6 +160,7 @@ class LyvreClient:
                 method,
                 f"{self.base_url}{path}",
                 json=json,
+                files=files,
                 headers={
                     "Authorization": f"Bearer {self._key.reveal()}",
                     "Accept": "application/json",
@@ -143,7 +180,7 @@ class LyvreClient:
             payload = response.json()
         except ValueError:
             payload = None
-        if status == 200 and isinstance(payload, dict):
+        if status in (200, 201) and isinstance(payload, dict):
             return payload
         error = payload.get("error") if isinstance(payload, dict) else None
         message = error.get("message") if isinstance(error, dict) else None

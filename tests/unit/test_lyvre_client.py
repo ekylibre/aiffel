@@ -1,10 +1,12 @@
-"""Client Lyvre : adresse contrôlée, lecture seule, erreurs, clé jamais journalisée."""
+"""Client Lyvre : adresse contrôlée, lecture et brouillons seulement, pièces, erreurs, clé
+jamais journalisée."""
 
 import httpx
 import pytest
 from structlog.testing import capture_logs
 
 from aiffel.connectors.lyvre.client import (
+    DRAFT_TOOLS,
     READ_TOOLS,
     LyvreAuthError,
     LyvreClient,
@@ -61,14 +63,36 @@ async def test_account_reports_domains_and_structure() -> None:
     assert all(auth == f"Bearer {LYVRE_KEY}" for auth in fake.authorizations)
 
 
-async def test_write_tools_are_refused_before_the_network() -> None:
+async def test_writes_outside_the_list_are_refused_before_the_network() -> None:
     fake = FakeLyvre(writes={"purchases", "parties", "accounting"})
     client = _client(fake)
-    for name in FakeLyvre.WRITE_TOOLS:
-        assert name not in READ_TOOLS
-        with pytest.raises(LyvreError, match="lit seulement"):
-            await client.call(name, {"total_ttc": 10})
+    for name in ("validate_purchase", "post_entry", "delete_purchase", "update_supplier", "x"):
+        with pytest.raises(LyvreError, match="brouillons seulement"):
+            await client.call(name, {"purchase_id": 1})
     assert fake.requests == []
+
+
+async def test_drafts_of_the_list_reach_lyvre() -> None:
+    fake = FakeLyvre(writes={"purchases", "parties", "accounting"})
+    assert set(FakeLyvre.WRITE_TOOLS) == DRAFT_TOOLS and not DRAFT_TOOLS & READ_TOOLS
+    result = await _client(fake).call("create_purchase_draft", {"idempotency_key": "k1"})
+    again = await _client(fake).call("create_purchase_draft", {"idempotency_key": "k1"})
+    assert result["created"] and not again["created"]
+    assert result["object"] == again["object"]
+
+
+async def test_upload_sends_the_file_and_returns_a_token() -> None:
+    fake = FakeLyvre(writes={"purchases"})
+    data = await _client(fake).upload_file(b"\xff\xd8\xffphoto", "photo.jpg", "image/jpeg")
+    assert data["file_token"] == "tok_1" and data["size"] == 8
+    assert fake.files["tok_1"] == ("photo.jpg", "image/jpeg", b"\xff\xd8\xffphoto")
+    with pytest.raises(LyvreError, match="PDF, JPEG ou PNG"):
+        await _client(fake).upload_file(b"x", "a.gif", "image/gif")
+    with pytest.raises(LyvreError, match="10 Mo"):
+        await _client(fake).upload_file(b"x" * (10 * 1024 * 1024 + 1), "a.jpg", "image/jpeg")
+    assert len(fake.files) == 1
+    with pytest.raises(LyvreError, match="Aucun domaine"):
+        await _client(FakeLyvre()).upload_file(b"x", "a.jpg", "image/jpeg")
 
 
 async def test_errors_are_translated() -> None:

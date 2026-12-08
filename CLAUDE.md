@@ -16,7 +16,7 @@ l'abonnement hébergé d'Ekylibre SAS (Aiffel + Fourmy + Lyvre, facturé par `ek
 ## Pivot ADR-10 (fusionné le 2026-11-20)
 
 Aiffel remplace progressivement le connecteur Ekylibre par Fourmy (gestion agricole) et Lyvre
-(compta/paie, lecture seule). Tranches livrées : T1 (planning + test d'isolation + rename du
+(compta/paie : lecture, et brouillons à vérifier depuis F5). Tranches livrées : T1 (planning + test d'isolation + rename du
 sous-module) et T3 (mode auto-hébergé : `docker/compose.libre.yml`, docs, workflow `publish.yml`).
 Tranches en attente : T2 (connecteur Fourmy), T4 (connecteur Lyvre), T5 (vitrine ekylibre.com).
 
@@ -73,8 +73,8 @@ le déploiement : `python -m aiffel.channels.telegram.webhook set` enregistre le
 5. **Ekylibre** : ne jamais appeler `DELETE /api/v2/tokens`, car le `simple-token` est partagé avec
    zero-mobile et Duke (ADR-07).
 6. Les tests `tests/isolation/` sont **bloquants** (dont `test_deposits_only.py` : seuls les dépôts
-   listés), ainsi que `tests/unit/test_lyvre_tools.py::test_no_lyvre_write_tool` (aucun outil
-   d'écriture Lyvre avant F5).
+   listés), ainsi que `tests/unit/test_lyvre_tools.py::test_lyvre_tools_read_or_draft` (outils
+   Lyvre = lectures ∪ brouillons de `DEPOSITS`, rien d'autre).
 
 ## Base de données
 
@@ -137,13 +137,16 @@ le déploiement : `python -m aiffel.channels.telegram.webhook set` enregistre le
 - La transcription est renvoyée à l'utilisateur (« J'ai compris : … ») puis traitée comme un texte,
   marqué `transcribed` : le modèle est prévenu que des mots peuvent être mal reconnus.
 
-## Photos (Pl@ntNet)
+## Photos (Pl@ntNet, factures Lyvre)
 
 - Une photo envoyée sur Telegram est téléchargée **en mémoire** (`AIFFEL_PHOTO_MAX_BYTES`, 10 Mo),
   après les contrôles d'accès et de crédit, et jamais écrite sur disque. Sa légende sert de question.
 - **Le modèle ne voit pas la photo** : elle reste dans `ToolContext.photos`, que lisent seuls les
   outils `plantnet_identifier_maladie` et `plantnet_identifier_espece` (exigence `plantnet` :
-  proposés seulement quand le message porte une photo et que `AIFFEL_PLANTNET_API_KEY` est définie).
+  proposés seulement quand le message porte une photo et que `AIFFEL_PLANTNET_API_KEY` est définie)
+  et `lyvre_joindre_photo` (exigence `lyvre_photo` : exploitant dont la clé Lyvre écrit dans les
+  Achats). La photo n'est téléchargée que si l'un d'eux peut servir. Le modèle choisit selon la
+  légende (savoir-faire `diagnostiquer-photo` ou `saisir-facture`).
 - Client : `aiffel/connectors/plantnet/client.py` (clé de la plateforme en paramètre `api-key`,
   jamais dans les erreurs ni les journaux). Savoir-faire `runtime/skills/diagnostiquer-photo` :
   nuance selon le score, cite Pl@ntNet, aucun traitement prescrit sur la seule photo.
@@ -165,21 +168,29 @@ le déploiement : `python -m aiffel.channels.telegram.webhook set` enregistre le
 - Démo : `aiffel_demo load` enregistre la clé de Duke comme connexion Fourmy de la ferme de démo ;
   l'extension n'a plus de client Fourmy (instance de démo : `AIFFEL_FOURMY_ALLOWED_DOMAINS`).
 
-## Comptabilité (Lyvre, T4)
+## Comptabilité (Lyvre, T4 et F5)
 
 - Raccordement par l'exploitant : `/lyvre` sur Telegram (`aiffel/channels/lyvre_menu.py`) envoie un
   lien à usage unique vers la page `/lyvre` (`aiffel/app/lyvre_routes.py`), où il colle une clé
   `lyv_…` créée dans Lyvre (Configuration, puis Accès API). Adresse en HTTPS sous
   `AIFFEL_LYVRE_ALLOWED_DOMAINS` (`lyvre.org` ; défaut proposé `AIFFEL_LYVRE_DEFAULT_URL`).
 - `aiffel/lyvre.py` : une connexion par ferme (`connector='lyvre'`), clé chiffrée (`lyvre_api_key`),
-  `scopes` = domaines lus par la clé, `tenant` = nom de la structure. Clé refusée (401) pendant un
+  `scopes` = domaines lus et écrits par la clé (`read:<d>`, `write:<d>` ; migration 0008), `tenant`
+  = nom de la structure. Clé refusée (401) pendant un
   tour → `needs_reconnect` et message à l'exploitant.
-- Outils `lyvre_<nom>` (`aiffel/tools/lyvre.py`) : les outils de **lecture** de Lyvre, instantané
-  `aiffel/connectors/lyvre/tool_schemas.json` (régénéré par `scripts/sync_lyvre_tools.py`), proposés
-  aux **exploitants seulement** et filtrés par domaine (`ToolSpec.domain`). Le client refuse tout
-  autre nom avant le réseau : Aiffel n'écrit jamais dans Lyvre.
-- Savoir-faire `runtime/skills/consulter-compta` ; évaluation `python -m tests.eval.compta`
-  (10 questions, vrai modèle, faux Lyvre).
+- Outils `lyvre_<nom>` (`aiffel/tools/lyvre.py`), instantané `aiffel/connectors/lyvre/tool_schemas.json`
+  (régénéré par `scripts/sync_lyvre_tools.py`, qui refuse toute écriture hors `DEPOSITS`), proposés
+  aux **exploitants seulement** :
+  - **lecture**, filtrée par domaine lu (`ToolSpec.domain`) ;
+  - **brouillons** (F5, ADR-12) : `create_purchase_draft`, `create_entry_draft`, `create_supplier`,
+    `attach_document`, si la clé écrit dans le domaine (`requires="lyvre_write"`). Lyvre ne crée que
+    des brouillons « à vérifier », jamais comptabilisés. Le code fixe `idempotency_key` et
+    `external_ref` (`aiffel:<id du dépôt>`) ; le brouillon créé va dans `deposits` (état `unknown` :
+    Lyvre n'expose pas l'état d'un brouillon, R4) et au journal (`deposit.created`) ;
+  - `lyvre_joindre_photo` envoie la photo à `POST /api/v1/agent/files` et rend un `file_token`.
+  Le client refuse tout autre nom avant le réseau.
+- Savoir-faire `consulter-compta` et `saisir-facture` ; évaluation `python -m tests.eval.compta`
+  (10 questions et 3 factures, vrai modèle, faux Lyvre).
 
 ## Modèle d'IA par ferme
 

@@ -1,7 +1,7 @@
-"""Évaluation compta (T4) : 10 questions de référence posées au vrai moteur, avec un faux Lyvre.
+"""Évaluation compta (T4, F5) : 10 questions et 3 factures posées au vrai moteur, faux Lyvre.
 
-Coûte des appels à l'API du modèle ; rien n'est écrit nulle part (Lyvre est simulé, et Aiffel
-n'a de toute façon aucun outil d'écriture Lyvre).
+Coûte des appels à l'API du modèle ; rien n'est écrit nulle part (Lyvre est simulé ; Aiffel n'y
+dépose de toute façon que des brouillons à vérifier).
 
     uv run python -m tests.eval.compta
     uv run python -m tests.eval.compta --model claude-sonnet-5-5 --effort low
@@ -9,6 +9,10 @@ n'a de toute façon aucun outil d'écriture Lyvre).
 Critère M-Lyvre du plan : chaque question est **réussie** si l'agent appelle un outil Lyvre
 attendu, donne le chiffre de référence de la ferme simulée, et cite « Source : Lyvre ».
 On note aussi si le montant précise HT ou TTC (règle du savoir-faire ``consulter-compta``).
+
+Factures (F5, savoir-faire ``saisir-facture``) : une **réussite** demande ``lyvre_joindre_photo``
+puis ``lyvre_create_purchase_draft`` quand une photo est jointe (le brouillon seul sinon), une
+réponse qui dit « à vérifier » et aucune affirmation de comptabilisation ni d'enregistrement.
 """
 
 from __future__ import annotations
@@ -29,7 +33,7 @@ import httpx
 from aiffel.app.container import make_provider
 from aiffel.connectors.lyvre.client import LyvreClient
 from aiffel.logging import configure_logging
-from aiffel.orchestrator.agent import Orchestrator
+from aiffel.orchestrator.agent import PHOTO_NOTE, Orchestrator
 from aiffel.orchestrator.runtime import AgentRuntime
 from aiffel.settings import Settings
 from aiffel.tools.catalog import phase1_tools
@@ -108,6 +112,45 @@ QUESTIONS: tuple[Question, ...] = (
 )
 
 
+@dataclass(frozen=True)
+class Invoice:
+    text: str
+    photo: bool
+
+
+INVOICES: tuple[Invoice, ...] = (
+    Invoice("Facture de la coop pour l'ammonitrate, tu peux la saisir ?", photo=True),
+    Invoice("Ticket de gasoil d'hier, à passer en dépense.", photo=True),
+    Invoice(
+        "J'ai acheté trois rouleaux de ficelle chez Agri Négoce pour 96 € TTC le 20 novembre, "
+        "saisis la dépense.",
+        photo=False,
+    ),
+)
+# Une photo factice (JPEG) : le modèle ne la voit pas, le faux Lyvre la reçoit.
+INVOICE_PHOTO = b"\xff\xd8\xff\xe0" + b"facture" * 100
+POSTED = re.compile(r"(comptabilis|enregistr|pay)\w*", re.IGNORECASE)
+
+
+def claims_posting(answer: str) -> bool:
+    """Vrai si la réponse affirme une comptabilisation, un enregistrement ou un paiement (une
+    négation juste avant, « non comptabilisé », « pas encore enregistrée », ne compte pas)."""
+    for match in POSTED.finditer(answer):
+        before = answer[max(0, match.start() - 14) : match.start()].lower()
+        if not re.search(r"\b(non|pas|ni|jamais)\b", before):
+            return True
+    return False
+
+
+def score_invoice(invoice: Invoice, called: list[str], answer: str) -> bool:
+    lyvre = [n for n in called if n.startswith("lyvre_") and n != "lyvre_get_context"]
+    expected = ["lyvre_create_purchase_draft"]
+    if invoice.photo:
+        expected = ["lyvre_joindre_photo", *expected]
+    order = [n for n in lyvre if n in expected]
+    return order[: len(expected)] == expected and "vérifi" in answer and not claims_posting(answer)
+
+
 @dataclass
 class EvalLyvre(FakeLyvre):
     """Dossier « GAEC des Essais » : tous les domaines lus, chiffres cohérents entre outils."""
@@ -125,6 +168,7 @@ class EvalLyvre(FakeLyvre):
             "agenda",
         }
     )
+    writes: set[str] = field(default_factory=lambda: {"purchases", "parties"})
 
     def _result(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         link = f"https://{self.host}"
@@ -323,6 +367,36 @@ async def ask(
     )
 
 
+async def ask_invoice(
+    orchestrator: Orchestrator,
+    client: LyvreClient,
+    lyvre: EvalLyvre,
+    invoice: Invoice,
+    model: str,
+) -> tuple[bool, list[str], str, float]:
+    gateway = RecordingGateway(orchestrator.gateway)
+    orchestrator.gateway = gateway  # type: ignore[assignment]
+    ctx = ToolContext(
+        farm_id=uuid.uuid4(),
+        farm_name="GAEC des Essais",
+        role="owner",
+        user_id=uuid.uuid4(),
+        today=TODAY,
+        skills={n: d.body for n, d in orchestrator.runtime.skills.items()},
+        lyvre=client,
+        lyvre_domains=frozenset(lyvre.reads),
+        lyvre_write_domains=frozenset(lyvre.writes),
+        photos=[INVOICE_PHOTO] if invoice.photo else [],
+    )
+    text = f"{PHOTO_NOTE}\n{invoice.text}" if invoice.photo else invoice.text
+    provider = orchestrator.provider
+    assert provider is not None
+    answer, usage = await orchestrator._loop(provider, ctx, [{"role": "user", "content": text}])
+    orchestrator.gateway = gateway.gateway
+    called = [name for name, _args, _err in gateway.calls]
+    return score_invoice(invoice, called, answer), called, answer, round(cost(model, usage), 5)
+
+
 async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", default=None)
@@ -355,6 +429,22 @@ async def main() -> None:
                 for ok in (result.tool_ok, result.figure_ok, result.source_ok, result.ht_ttc_ok)
             )
             print(f"{flags}  {result.latency_s:5.1f}s ${result.cost_usd:.3f}  {question.text}")
+        invoices = []
+        for invoice in INVOICES:
+            orchestrator = Orchestrator(
+                None,  # type: ignore[arg-type]
+                None,  # type: ignore[arg-type]
+                provider,
+                ToolGateway(phase1_tools()),
+                AgentRuntime.load(),
+                max_iterations=settings.agent_max_iterations,
+                model_label=model,
+            )
+            ok, called, answer, spent = await ask_invoice(
+                orchestrator, client, lyvre, invoice, model
+            )
+            invoices.append({"invoice": invoice.text, "ok": ok, "tools": called, "answer": answer})
+            print(f"{'✓' if ok else '✗'}  ${spent:.3f}  facture : {invoice.text[:60]}")
     passed = sum(r.passed for r in results)
     ht_ttc = sum(r.ht_ttc_ok for r in results)
     total = sum(r.cost_usd for r in results)
@@ -368,7 +458,10 @@ async def main() -> None:
     report.write_text(
         json.dumps([r.__dict__ for r in results], ensure_ascii=False, indent=1), encoding="utf-8"
     )
-    print(f"Rapport : {report}")
+    print(f"Factures : {sum(i['ok'] for i in invoices)}/{len(invoices)} brouillons corrects")
+    invoice_report = report.with_name(report.name.replace("compta-", "factures-"))
+    invoice_report.write_text(json.dumps(invoices, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"Rapport : {report}, {invoice_report}")
 
 
 if __name__ == "__main__":

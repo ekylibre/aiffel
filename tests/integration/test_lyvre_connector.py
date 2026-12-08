@@ -14,8 +14,9 @@ from aiffel.app.lyvre_routes import lyvre_router
 from aiffel.channels.base import InboundKind
 from aiffel.channels.handlers import Handlers
 from aiffel.channels.lyvre_menu import OWNER_ONLY, LyvreMenu
-from aiffel.db.models import AuditLog, Connection, Secret
+from aiffel.db.models import AuditLog, Connection, Deposit, Secret
 from aiffel.db.session import farm_session
+from aiffel.deposits import DepositService
 from aiffel.lyvre import LyvreConnectError, LyvreService
 from aiffel.orchestrator.agent import LYVRE_RECONNECT
 from aiffel.pairing import PURPOSE_LYVRE
@@ -51,7 +52,12 @@ async def test_connect_stores_the_key_encrypted_with_its_domains(env: Env) -> No
             await session.scalars(select(Connection).where(Connection.connector == "lyvre"))
         ).one()
         assert connection.base_url == URL and connection.tenant == "GAEC des Essais"
-        assert connection.scopes == ["accounting", "bank", "purchases"]
+        assert connection.scopes == [
+            "read:accounting",
+            "read:bank",
+            "read:purchases",
+            "write:purchases",
+        ]
         secret = (
             await session.scalars(select(Secret).where(Secret.connection_id == connection.id))
         ).one()
@@ -59,10 +65,11 @@ async def test_connect_stores_the_key_encrypted_with_its_domains(env: Env) -> No
         audit = (
             await session.scalars(select(AuditLog).where(AuditLog.action == "connection.created"))
         ).one()
-        assert LYVRE_KEY not in str(audit.details) and audit.details["writes_ignored"]
+        assert LYVRE_KEY not in str(audit.details) and audit.details["writes"] == ["purchases"]
 
     access = await lyvre.access(farm_id)
     assert access is not None and access.reads == {"accounting", "bank", "purchases"}
+    assert access.writes == {"purchases"}
     balances = await access.client.call("get_balances", {"prefixes": "60111"})
     assert balances["accounts"][0]["number"] == "60111"
 
@@ -108,7 +115,7 @@ async def test_lyvre_menu_for_owner_and_worker(env: Env) -> None:
     assert worker.text == OWNER_ONLY and not worker.buttons
 
     [intro] = await handlers.paired(_caller(env.owner), command)
-    assert "lecture seule" in intro.text
+    assert "brouillons, que vous vérifiez dans Lyvre" in intro.text
     url = intro.buttons[0][0].url or ""
     assert url.startswith("https://app.aiffel.org/lyvre?c=")
     code = url.split("c=", 1)[1]
@@ -241,3 +248,68 @@ async def test_revoked_key_during_a_turn_asks_to_reconnect(env: Env) -> None:
     )
     assert not {t["name"] for t in after.calls[0]["tools"] if t["name"].startswith("lyvre_")}
     assert "non connecté" in after.calls[0]["system"].volatile
+
+
+PHOTO = b"\xff\xd8\xff\xe0FACTURE-COOP"
+
+
+async def test_an_invoice_photo_becomes_a_lyvre_draft_to_check(env: Env) -> None:
+    """F5 : photo de facture → pièce déposée → brouillon d'achat ; dépôt suivi, image jamais
+    envoyée au modèle, rien pour un salarié."""
+    fake = FakeLyvre(writes={"purchases"})
+    lyvre = _service(env, fake)
+    await lyvre.connect(env.owner.farm_id, env.owner.user_id, URL, SecretValue(LYVRE_KEY))
+
+    async def fetch(_file_id: str, _max: int) -> bytes:
+        return PHOTO
+
+    provider = ScriptedProvider(
+        tool_turn(("lyvre_joindre_photo", {})),
+        tool_turn(("lyvre_create_purchase_draft", {"file_token": "tok_1", "total": "1254"})),
+        final("Brouillon d'achat créé, à vérifier dans Lyvre."),
+    )
+    photo = _msg(kind=InboundKind.PHOTO, text="Facture de la coop").model_copy(
+        update={"file_id": "f-1"}
+    )
+    orchestrator = _orchestrator(
+        env.sessions,
+        env.farms,
+        provider,
+        lyvre=lyvre,
+        fetch_photo=fetch,
+        deposits=DepositService(env.sessions),
+    )
+    [answer] = await orchestrator.run_turn(_caller(env.owner), _farm(env.owner), photo)
+    assert "à vérifier dans Lyvre" in answer.text
+    assert fake.files == {"tok_1": ("photo.jpg", "image/jpeg", PHOTO)}
+    assert "FACTURE-COOP" not in provider.everything_sent()
+    volatile = provider.calls[0]["system"].volatile
+    assert "brouillons possibles : Achats" in volatile
+    async with farm_session(env.sessions, env.owner.farm_id) as session:
+        deposit = await session.scalar(select(Deposit).where(Deposit.connector == "lyvre"))
+        actions = list(await session.scalars(select(AuditLog.action)))
+    assert deposit is not None and deposit.status == "unknown" and deposit.kind == "purchase"
+    assert deposit.external_ref == "purchase/40" and deposit.user_id == env.owner.user_id
+    assert deposit.summary.startswith("Facture d'achat — Coop de Saintonge")
+    assert "deposit.created" in actions
+    _path, sent = next((m, b) for m, path, b in fake.requests if path.endswith("purchase_draft"))
+    assert sent["external_ref"] == f"aiffel:{deposit.id}" and sent["idempotency_key"]
+
+    worker = ScriptedProvider(final("ok"))
+    await _orchestrator(env.sessions, env.farms, worker, lyvre=lyvre, fetch_photo=fetch).run_turn(
+        _caller(env.worker), _farm(env.worker), photo
+    )
+    assert not [t for t in worker.calls[0]["tools"] if t["name"].startswith("lyvre_")]
+
+
+async def test_a_read_only_key_has_no_draft_tool(env: Env) -> None:
+    lyvre = _service(env, FakeLyvre())
+    await lyvre.connect(env.owner.farm_id, env.owner.user_id, URL, SecretValue(LYVRE_KEY))
+    provider = ScriptedProvider(final("ok"))
+    await _orchestrator(env.sessions, env.farms, provider, lyvre=lyvre).run_turn(
+        _caller(env.owner), _farm(env.owner), _msg(kind=InboundKind.TEXT, text="Bonjour")
+    )
+    names = {t["name"] for t in provider.calls[0]["tools"]}
+    assert "lyvre_list_purchases" in names
+    assert not {n for n in names if "create" in n or "attach" in n or "joindre" in n}
+    assert "brouillons" not in provider.calls[0]["system"].volatile

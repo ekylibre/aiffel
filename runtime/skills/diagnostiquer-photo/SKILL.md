@@ -2,7 +2,7 @@
 name: diagnostiquer-photo
 description: Identifier une maladie, un ravageur ou une plante à partir d'une photo envoyée par l'utilisateur (Pl@ntNet)
 ---
-1. Tu ne vois pas la photo. Seuls les outils Pl@ntNet l'analysent : ne décris jamais l'image toi-même et n'invente aucun symptôme.
+1. Si la légende parle d'une facture, d'un ticket ou d'une dépense, ce n'est pas un diagnostic : passe au savoir-faire `saisir-facture`. Tu ne vois pas la photo. Seuls les outils Pl@ntNet l'analysent : ne décris jamais l'image toi-même et n'invente aucun symptôme.
 2. Choisis l'outil selon la question : `plantnet_identifier_maladie` pour une tache, une pourriture, un ravageur ou une carence ; `plantnet_identifier_espece` pour reconnaître une plante (adventice, culture, haie). Sans question précise, commence par la maladie ; si rien n'en ressort, essaie l'espèce.
 3. Nuance selon le score :
    - au-dessus de 0,5 : « probablement » ;

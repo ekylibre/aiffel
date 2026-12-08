@@ -67,10 +67,20 @@ class DepositService:
         kind: str,
         external_ref: str,
         summary: str,
+        *,
+        deposit_id: uuid.UUID | None = None,
+        status: str = "pending",
     ) -> None:
+        """Garde un dépôt et l'inscrit au journal.
+
+        ``deposit_id`` : identifiant choisi par l'appelant (``external_ref`` envoyée à Lyvre) ;
+        ``status`` : ``unknown`` pour un dépôt dont l'état n'est pas lisible (brouillons Lyvre).
+        """
         async with farm_session(self.sessions, farm_id) as session:
             session.add(
                 Deposit(
+                    id=deposit_id or uuid.uuid4(),
+                    status=status,
                     farm_id=farm_id,
                     user_id=user_id,
                     connector=connector,
