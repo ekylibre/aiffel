@@ -1,4 +1,11 @@
-"""Appairage d'un compte de messagerie avec une ferme Ekylibre (architecture §4.1, ADR-07).
+"""Appairage d'un compte de messagerie avec une ferme : Fourmy (T2, ADR-13) ou Ekylibre (ADR-07).
+
+Fourmy (mode libre, conception T2 §7) : sur la page, l'exploitant donne l'adresse de Fourmy et une
+clé ``fmy_…`` de sa ferme. La ferme d'Aiffel est créée (ou retrouvée) d'après la ferme Fourmy ; la
+personne en devient exploitante (:data:`FIRST_MEMBER_ROLE`, hypothèse H1), puis invite ses
+salariés avec ``/inviter`` (code ``invite``, 48 h, usage unique).
+
+Ekylibre (ancien raccordement, retiré au lot F6) :
 
 1. ``/start`` sur Telegram : un code à usage unique (haché en base) et un lien vers la page web.
 2. Sur la page, l'utilisateur donne l'adresse de sa ferme, son email et son mot de passe Ekylibre.
@@ -34,6 +41,7 @@ from aiffel.db.models import (
     User,
 )
 from aiffel.db.session import farm_session, global_session
+from aiffel.fourmy import FourmyService
 from aiffel.vault import Keyring, SecretStore, SecretValue
 from aiffel.vault.crypto import new_wrapped_data_key
 
@@ -42,6 +50,16 @@ PAIRING_MAX_ATTEMPTS = 5
 PURPOSE_PAIR = "pair"
 PURPOSE_LLM_KEY = "llm_key"
 PURPOSE_LYVRE = "lyvre"
+PURPOSE_FOURMY = "fourmy"
+PURPOSE_INVITE = "invite"
+# Rôle de la personne qui relie une ferme Fourmy (H1 : Fourmy ne dit pas qui est exploitant).
+FIRST_MEMBER_ROLE = "owner"
+INVITE_TTL = timedelta(hours=48)
+NO_PROPOSE = (
+    "Cette clé ne permet pas de proposer d'interventions : Duke répondra aux questions mais ne "
+    "pourra rien proposer. Ouvrez les Interventions en écriture dans Fourmy (Ma ferme, puis "
+    "Accès externes) pour qu'il le puisse."
+)
 EXPIRED = {
     PURPOSE_PAIR: "Ce lien n'est plus valable. Envoyez /start à Aiffel sur Telegram "
     "pour en recevoir un nouveau.",
@@ -49,6 +67,10 @@ EXPIRED = {
     "pour en recevoir un nouveau.",
     PURPOSE_LYVRE: "Ce lien n'est plus valable. Envoyez /lyvre à Aiffel sur Telegram "
     "pour en recevoir un nouveau.",
+    PURPOSE_FOURMY: "Ce lien n'est plus valable. Envoyez /fourmy à Aiffel sur Telegram "
+    "pour en recevoir un nouveau.",
+    PURPOSE_INVITE: "Cette invitation n'est plus valable. Demandez-en une nouvelle à "
+    "l'exploitant de la ferme (/inviter).",
 }
 # Objet d'un lien créé par une extension : message générique quand il a expiré.
 EXPIRED_OTHER = "Ce lien n'est plus valable. Redemandez-le à Aiffel sur Telegram."
@@ -84,6 +106,8 @@ class PairingResult:
     identity_id: uuid.UUID
     role: str
     farm_created: bool
+    # Avertissements à montrer à la personne (clé incomplète…).
+    warnings: tuple[str, ...] = ()
 
 
 @dataclass
@@ -93,6 +117,8 @@ class PairingService:
     http: httpx.AsyncClient
     ttl: timedelta = timedelta(minutes=15)
     on_farm_created: FarmCreatedHook | None = None
+    fourmy: FourmyService | None = None
+    invite_ttl: timedelta = INVITE_TTL
 
     async def create_code(self, identity_id: uuid.UUID, purpose: str = PURPOSE_PAIR) -> str:
         """Nouveau code pour cette identité et cet objet ; annule les précédents inutilisés."""
@@ -154,6 +180,153 @@ class PairingService:
                 ),
                 {"h": _hash_code(code)},
             )
+
+    async def complete_fourmy(self, code: str, base_url: str, key: SecretValue) -> PairingResult:
+        """Relie l'identité du code à la ferme qu'ouvre la clé Fourmy (créée au besoin).
+
+        La clé est vérifiée chez Fourmy avant toute écriture (:class:`FourmyConnectError` sinon).
+        Sur une ferme déjà reliée, la personne la rejoint comme exploitante (H1) ; la clé
+        enregistrée n'est remplacée que si elle n'est plus active.
+        """
+        if self.fourmy is None:
+            raise PairingError("Le raccordement à Fourmy n'est pas disponible.")
+        identity_id = await self.check_code(code)
+        url, account = await self.fourmy.check(base_url, key)
+        farm_id = await self.fourmy.farm_of(url, account.farm_id) or uuid.uuid4()
+        role = FIRST_MEMBER_ROLE
+
+        async with farm_session(self.sessions, farm_id) as session:
+            await self._consume(session, code, PURPOSE_PAIR)
+            farm = await session.get(Farm, farm_id)
+            farm_created = farm is None
+            if farm is None:
+                farm = Farm(
+                    id=farm_id,
+                    name=account.farm_name[:200],
+                    data_key_enc=new_wrapped_data_key(self.keyring, farm_id),
+                )
+                session.add(farm)
+                await session.flush()
+                if self.on_farm_created is not None:
+                    await self.on_farm_created(session, farm_id)
+            user_id = await self._pair_identity(session, identity_id, "Exploitant")
+            await self._upsert_membership(session, farm_id, user_id, role)
+            connection = await FourmyService._connection(session)
+            key_stored = connection is None or connection.status != "active"
+            if key_stored:
+                await self.fourmy.store(session, farm_id, user_id, url, key, account)
+            await audit.append(
+                session,
+                farm_id,
+                "connection.paired",
+                actor_user_id=user_id,
+                target=f"fourmy:{account.farm_id}",
+                details={"role": role, "farm_created": farm_created, "key_stored": key_stored},
+            )
+            farm_name = farm.name
+
+        warnings = () if account.can_propose else (NO_PROPOSE,)
+        return PairingResult(farm_id, farm_name, user_id, identity_id, role, farm_created, warnings)
+
+    async def create_invite(
+        self, farm_id: uuid.UUID, by_user: uuid.UUID, identity_id: uuid.UUID
+    ) -> str:
+        """Code d'invitation d'un salarié (48 h, usage unique) ; l'exploitant seul invite."""
+        code = secrets.token_urlsafe(24)
+        async with farm_session(self.sessions, farm_id) as session:
+            role = await session.scalar(
+                select(Membership.role).where(
+                    Membership.farm_id == farm_id, Membership.user_id == by_user
+                )
+            )
+            if role != "owner":
+                raise PairingError("Seul l'exploitant de la ferme invite ses salariés.")
+            session.add(
+                PairingCode(
+                    code_hash=_hash_code(code),
+                    channel_identity_id=identity_id,
+                    expires_at=datetime.now(UTC) + self.invite_ttl,
+                    purpose=PURPOSE_INVITE,
+                    farm_id=farm_id,
+                )
+            )
+            await audit.append(session, farm_id, "member.invite_created", actor_user_id=by_user)
+        return code
+
+    async def accept_invite(self, code: str, identity_id: uuid.UUID) -> PairingResult:
+        """Ajoute la personne de cette identité comme salariée de la ferme de l'invitation."""
+        async with global_session(self.sessions) as session:
+            row = await session.get(PairingCode, _hash_code(code))
+            farm_id = row.farm_id if row is not None else None
+        if farm_id is None:
+            raise PairingError(EXPIRED[PURPOSE_INVITE])
+        await self.check_code(code, PURPOSE_INVITE)
+
+        async with farm_session(self.sessions, farm_id) as session:
+            invite = await self._consume(session, code, PURPOSE_INVITE)
+            identity = await session.get(ChannelIdentity, identity_id)
+            if identity is None:  # impossible : l'identité vient d'être résolue
+                raise PairingError("Compte de messagerie introuvable. Envoyez /start.")
+            farm = await session.get(Farm, farm_id)
+            if farm is None:
+                raise PairingError(EXPIRED[PURPOSE_INVITE])
+            if identity.user_id is not None:
+                member = await session.scalar(
+                    select(Membership).where(
+                        Membership.farm_id == farm_id, Membership.user_id == identity.user_id
+                    )
+                )
+                if member is not None:
+                    return PairingResult(
+                        farm_id, farm.name, identity.user_id, identity_id, member.role, False
+                    )
+                farms = await session.scalar(
+                    text("SELECT count(*) FROM aiffel.farms_of_user(:u)"),
+                    {"u": identity.user_id},
+                )
+                if farms:
+                    # Phase 1 : une ferme par compte (FarmContextService.farm_of).
+                    raise PairingError("Ce compte Telegram est déjà relié à une autre ferme.")
+            user_id = await self._pair_identity(session, identity_id, "Salarié")
+            session.add(
+                Membership(farm_id=farm_id, user_id=user_id, role="worker", can_validate=False)
+            )
+            inviter = await session.get(ChannelIdentity, invite.channel_identity_id)
+            await audit.append(
+                session,
+                farm_id,
+                "member.invited",
+                actor_user_id=user_id,
+                details={"invited_by": str(inviter.user_id) if inviter else None},
+            )
+            farm_name = farm.name
+        return PairingResult(farm_id, farm_name, user_id, identity_id, "worker", False)
+
+    @staticmethod
+    async def _consume(session: AsyncSession, code: str, purpose: str) -> PairingCode:
+        """Marque le code utilisé dans la transaction de l'appelant (une seule fois)."""
+        row = await session.get(PairingCode, _hash_code(code), with_for_update=True)
+        if row is None or row.used_at is not None or row.purpose != purpose:
+            raise PairingError("Ce lien vient d'être utilisé. Envoyez /start pour recommencer.")
+        row.used_at = datetime.now(UTC)
+        return row
+
+    @staticmethod
+    async def _pair_identity(
+        session: AsyncSession, identity_id: uuid.UUID, display_name: str
+    ) -> uuid.UUID:
+        """Utilisateur de l'identité (créé au besoin) ; l'identité est marquée appairée."""
+        identity = await session.get(ChannelIdentity, identity_id)
+        if identity is None:  # impossible : clé étrangère du code ; défense en profondeur
+            raise PairingError("Compte de messagerie introuvable. Envoyez /start.")
+        user_id = identity.user_id
+        if user_id is None:
+            user = User(display_name=display_name)
+            session.add(user)
+            await session.flush()
+            user_id = user.id
+        identity.user_id, identity.paired_at = user_id, datetime.now(UTC)
+        return user_id
 
     async def complete(
         self, code: str, instance: EkylibreInstance, email: str, password: SecretValue

@@ -14,7 +14,7 @@ import uuid
 from dataclasses import dataclass
 from typing import cast
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aiffel.connectors.fourmy.client import (
@@ -30,7 +30,7 @@ from aiffel.connectors.fourmy.client import (
 )
 from aiffel.db import audit
 from aiffel.db.models import Connection
-from aiffel.db.session import farm_session
+from aiffel.db.session import farm_session, global_session
 from aiffel.vault import Keyring, SecretStore, SecretValue
 
 CONNECTOR = "fourmy"
@@ -90,11 +90,36 @@ class FourmyService:
     async def connect(
         self, farm_id: uuid.UUID, user_id: uuid.UUID, base_url: str, key: SecretValue
     ) -> FourmyAccount:
-        """Vérifie la clé chez Fourmy puis l'enregistre ; remplace une connexion existante."""
+        """Vérifie la clé chez Fourmy puis l'enregistre ; remplace une connexion existante.
+
+        La nouvelle clé doit ouvrir la même ferme Fourmy que l'ancienne, et cette ferme Fourmy ne
+        doit pas être reliée à une autre ferme d'Aiffel.
+        """
         url, account = await self.check(base_url, key)
+        other = await self.farm_of(url, account.farm_id)
+        if other is not None and other != farm_id:
+            raise FourmyConnectError(
+                f"La ferme Fourmy « {account.farm_name} » est déjà reliée à une autre ferme "
+                "d'Aiffel."
+            )
         async with farm_session(self.sessions, farm_id) as session:
+            existing = await self._connection(session)
+            if existing is not None and existing.tenant not in (None, account.farm_id):
+                raise FourmyConnectError(
+                    f"Cette clé ouvre une autre ferme Fourmy (« {account.farm_name} ») : créez la "
+                    "clé dans la ferme déjà reliée à Aiffel."
+                )
             await self.store(session, farm_id, user_id, url, key, account)
         return account
+
+    async def farm_of(self, base_url: str, fourmy_farm_id: str) -> uuid.UUID | None:
+        """Ferme d'Aiffel déjà reliée à cette ferme Fourmy (seule lecture inter-fermes)."""
+        async with global_session(self.sessions) as session:
+            found = await session.scalar(
+                text("SELECT aiffel.farm_of_instance(:c, :u, :t)"),
+                {"c": CONNECTOR, "u": base_url, "t": fourmy_farm_id},
+            )
+        return cast(uuid.UUID | None, found)
 
     async def store(
         self,

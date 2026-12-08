@@ -1,9 +1,11 @@
-"""Mini pages web : raccordement à Ekylibre (``/connect``) et clé d'IA de la ferme (``/cle``).
+"""Mini pages web : raccordement de la ferme (``/connect``) et clé d'IA de la ferme (``/cle``).
 
-Le mot de passe ne vit que le temps de la requête : jamais stocké, journalisé ni renvoyé dans la
-page. La clé d'IA n'est conservée que chiffrée dans le coffre, et n'est jamais réaffichée. Le code
-à usage unique est dans l'URL : la page interdit l'envoi du Referer, et le journal d'accès
-d'uvicorn est désactivé dans l'image Docker.
+``/connect`` relie la ferme à Fourmy (adresse et clé ``fmy_…``, T2) ; l'ancien raccordement à
+Ekylibre reste proposé en repli jusqu'au lot F6. La clé Fourmy et le mot de passe ne vivent que le
+temps de la requête : jamais journalisés ni renvoyés dans la page (la clé Fourmy est conservée
+chiffrée dans le coffre). La clé d'IA n'est conservée que chiffrée dans le coffre, et n'est jamais
+réaffichée. Le code à usage unique est dans l'URL : la page interdit l'envoi du Referer, et le
+journal d'accès d'uvicorn est désactivé dans l'image Docker.
 """
 
 import contextlib
@@ -24,6 +26,7 @@ from aiffel.connectors.ekylibre.auth import EkylibreAuthError
 from aiffel.connectors.ekylibre.instances import InvalidInstance, parse_instance
 from aiffel.farm_context import FarmContextService
 from aiffel.farm_llm import FarmLLMService, LLMKeyError
+from aiffel.fourmy import FourmyConnectError
 from aiffel.pairing import PURPOSE_LLM_KEY, PairingError, PairingResult, PairingService
 from aiffel.providers.catalog import PROVIDERS
 from aiffel.vault import SecretValue
@@ -88,9 +91,11 @@ def web_router(
     *,
     secure_cookies: bool = True,
     limiter: RateLimiter | None = None,
+    fourmy_default_url: str = "",
 ) -> APIRouter:
     router = APIRouter()
     limiter = limiter or RateLimiter()
+    fourmy_enabled = pairing.fourmy is not None
 
     def expired(request: Request, message: str) -> HTMLResponse:
         return _page(request, "message.html", 410, title="Lien expiré", message=message)
@@ -102,6 +107,8 @@ def web_router(
         error: str | None = None,
         instance: str = "",
         email: str = "",
+        url: str = "",
+        kind: str = "",
         status: int = 200,
     ) -> HTMLResponse:
         csrf = secrets.token_urlsafe(16)
@@ -114,6 +121,9 @@ def web_router(
             error=error,
             instance=instance,
             email=email,
+            fourmy=fourmy_enabled,
+            url=url or fourmy_default_url,
+            kind=kind,
         )
         return _with_csrf(response, csrf, "/connect", secure_cookies)
 
@@ -133,9 +143,13 @@ def web_router(
         instance: str = Form(""),
         email: str = Form(""),
         password: str = Form(""),
+        kind: str = Form(""),
+        url: str = Form(""),
+        key: str = Form(""),
     ) -> HTMLResponse:
         secret = SecretValue(password)
-        del password
+        fourmy_key = SecretValue(key.strip())
+        del password, key
         client_ip = request.client.host if request.client else "inconnu"
         if not limiter.allow(client_ip):
             return _page(
@@ -153,29 +167,64 @@ def web_router(
                 title="Session expirée",
                 message="Rechargez la page depuis le lien reçu sur Telegram.",
             )
+        if fourmy_enabled and (kind == "fourmy" or (not kind and fourmy_key.reveal())):
+            return await fourmy_submit(request, c, url, fourmy_key)
         try:
             await pairing.check_code(c)
             ekylibre = parse_instance(instance, allowed_domains)
         except PairingError as exc:
             return expired(request, str(exc))
         except InvalidInstance as exc:
-            return form(request, c, error=str(exc), instance=instance, email=email, status=422)
+            return form(
+                request,
+                c,
+                error=str(exc),
+                instance=instance,
+                email=email,
+                kind="ekylibre",
+                status=422,
+            )
 
         try:
             result = await pairing.complete(c, ekylibre, email.strip(), secret)
         except EkylibreAuthError as exc:
             await pairing.record_failure(c)
             log.info("pairing.failed", reason="ekylibre_auth")
-            return form(request, c, error=str(exc), instance=instance, email=email, status=401)
+            return form(
+                request,
+                c,
+                error=str(exc),
+                instance=instance,
+                email=email,
+                kind="ekylibre",
+                status=401,
+            )
         except PairingError as exc:
             return expired(request, str(exc))
+        return await paired(request, result)
 
+    async def fourmy_submit(
+        request: Request, code: str, url: str, key: SecretValue
+    ) -> HTMLResponse:
+        try:
+            result = await pairing.complete_fourmy(code, url, key)
+        except FourmyConnectError as exc:
+            await pairing.record_failure(code)
+            log.info("pairing.failed", reason="fourmy")
+            return form(request, code, error=str(exc), url=url, kind="fourmy", status=422)
+        except PairingError as exc:
+            return expired(request, str(exc))
+        return await paired(request, result)
+
+    async def paired(request: Request, result: PairingResult) -> HTMLResponse:
         log.info("pairing.completed", farm_created=result.farm_created, role=result.role)
         try:
             await on_paired(result)
         except Exception:
             log.warning("pairing.notify_failed")
-        return _page(request, "done.html", farm_name=result.farm_name)
+        return _page(
+            request, "done.html", farm_name=result.farm_name, warnings=list(result.warnings)
+        )
 
     return router
 

@@ -51,6 +51,7 @@ READ_TOOLS: Final = frozenset(n for n, s in TOOL_SCHEMAS.items() if s.get("read_
 DEPOSIT_TOOLS: Final[frozenset[str]] = frozenset()
 CALLABLE_TOOLS: Final = READ_TOOLS | DEPOSIT_TOOLS
 KEY_PREFIX = "fmy_"
+PROPOSE_TOOL = "proposer_intervention"
 ERROR_MAX_CHARS = 500
 # Attente avant l'unique nouvel essai après « Trop d'appels » (Fourmy n'envoie pas Retry-After).
 RATE_LIMIT_WAIT = 2.0
@@ -98,6 +99,8 @@ class FourmyAccount:
     farm_name: str
     modules: tuple[str, ...]
     tools: frozenset[str]  # outils autorisés que Fourmy expose à cette clé (hors « fermes »)
+    # La clé ouvre les propositions d'interventions (module en écriture), utiles à partir de F3.
+    can_propose: bool = False
 
 
 def default_http(headers: dict[str, str]) -> httpx2.AsyncClient:
@@ -209,6 +212,7 @@ class FourmyMcp:
                 farm_name=str(farm.get("nom") or "Ferme")[:200],
                 modules=tuple(str(m) for m in modules if isinstance(m, str)),
                 tools=frozenset((listed & CALLABLE_TOOLS) - {"fermes"}),
+                can_propose=PROPOSE_TOOL in listed,
             )
 
         return await self._session("fermes", run)

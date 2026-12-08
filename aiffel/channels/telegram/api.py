@@ -61,9 +61,17 @@ class TelegramClient:
             base_url=f"{base_url}/bot{token.reveal()}/", transport=transport, timeout=timeout
         )
         self._file_base = f"{base_url}/file/bot{token.reveal()}/"
+        self._username: str | None = None
 
     async def aclose(self) -> None:
         await self._client.aclose()
+
+    async def username(self) -> str | None:
+        """Nom du bot (``getMe``), gardé en mémoire : sert aux liens ``t.me/<bot>?start=…``."""
+        if self._username is None:
+            me = await self.call("getMe")
+            self._username = str(me.get("username") or "") if isinstance(me, dict) else ""
+        return self._username or None
 
     async def call(self, method: str, **params: Any) -> Any:
         payload = {k: v for k, v in params.items() if v is not None}

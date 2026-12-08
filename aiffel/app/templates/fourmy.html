@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Fourmy — Aiffel{% endblock %}
+{% block content %}
+<h1>Clé Fourmy</h1>
+<p>Nouvelle clé pour la ferme <strong>{{ farm_name }}</strong>. Dans Fourmy : <em>Ma ferme</em>, puis <em>Accès externes</em>, puis <em>Créer une clé</em>, sur la même ferme. Ouvrez au moins le Parcellaire en lecture, et les Interventions en écriture pour que Duke puisse proposer des saisies. Aiffel garde la clé chiffrée et ne l'affiche plus jamais.</p>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/fourmy" autocomplete="off">
+  <input type="hidden" name="c" value="{{ code }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label for="url">Adresse de Fourmy</label>
+  <input id="url" name="url" value="{{ url }}" required inputmode="url" autocapitalize="none" spellcheck="false" placeholder="https://app.fourmy.org">
+  <label for="key">Clé d'accès Fourmy</label>
+  <input id="key" name="key" type="password" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="fmy_…">
+  <small>La clé est vérifiée auprès de Fourmy avant d'être enregistrée.</small>
+  <button type="submit">Enregistrer la clé</button>
+</form>
+{% endblock %}

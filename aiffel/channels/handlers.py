@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from aiffel.actions.service import ActionService, Outcome, parse_callback
 from aiffel.channels.base import Button, InboundKind, InboundMessage, OutboundMessage
 from aiffel.channels.dispatcher import UNSUPPORTED, WELCOME, Caller
+from aiffel.channels.fourmy_menu import FourmyMenu
 from aiffel.channels.lyvre_menu import PREFIX as LYVRE_PREFIX
 from aiffel.channels.lyvre_menu import LyvreMenu
 from aiffel.connectors.ekylibre.client import EkylibreError, EkylibreUnauthorized
@@ -15,7 +16,7 @@ from aiffel.farm_context import FarmContextService, FarmRef
 from aiffel.farm_llm import FarmLLMService, LLMKeyError
 from aiffel.memory import CALLBACK_PREFIX as MEMORY_PREFIX
 from aiffel.memory import FarmMemoryError, MemoryService
-from aiffel.pairing import PURPOSE_LLM_KEY, PairingService
+from aiffel.pairing import PURPOSE_LLM_KEY, PairingError, PairingResult, PairingService
 from aiffel.providers.catalog import CHOICES, PROVIDERS, ProviderName
 from aiffel.rights import CALLBACK_PREFIX as RIGHTS_PREFIX
 from aiffel.rights import RightsError, RightsService
@@ -26,8 +27,10 @@ HELP_LINES = (
     "• /modele : le modèle d'IA de la ferme (et votre propre clé)",
     "• /memoire : ce que je retiens de votre ferme (noms usuels des parcelles)",
     "• /droits : qui peut valider les enregistrements dans Ekylibre",
+    "• /fourmy : la clé Fourmy de la ferme (exploitant)",
+    "• /inviter : inviter un salarié de la ferme (exploitant)",
     "• /lyvre : raccorder la comptabilité Lyvre de la ferme (exploitant)",
-    "• /start : relier ou reconnecter votre compte Ekylibre",
+    "• /start : relier ou reconnecter votre ferme",
     "• /aide : ce message",
 )
 HELP_END = "Bientôt : enregistrer une intervention en me la dictant, et répondre à vos questions."
@@ -47,10 +50,19 @@ UNAVAILABLE = "Ekylibre ne répond pas pour le moment. Réessayez dans quelques 
 MAX_LISTED_ZONES = 30
 MAX_LISTED_FACTS = 20
 LLM_CALLBACK = "llm"
+INVITE_OWNER_ONLY = "Seul l'exploitant de la ferme invite ses salariés."
 OWNER_ONLY = "Seul l'exploitant de la ferme peut changer le modèle d'IA."
 
 
 Assistant = Callable[[Caller, FarmRef, InboundMessage], Awaitable[list[OutboundMessage]]]
+BotUsername = Callable[[], Awaitable[str | None]]
+
+
+def joined_text(result: PairingResult) -> str:
+    return (
+        f"Bienvenue à la ferme {result.farm_name} ✅ Posez-moi vos questions sur la ferme : "
+        "parcelles, interventions, stocks… /aide"
+    )
 
 
 async def placeholder_assistant(
@@ -74,6 +86,9 @@ class Handlers:
     memory: MemoryService | None = None
     rights: RightsService | None = None
     lyvre: LyvreMenu | None = None
+    fourmy: FourmyMenu | None = None
+    # Nom du bot Telegram, pour les liens d'invitation (``getMe``).
+    bot_username: BotUsername | None = None
 
     def _command(self, name: str | None) -> CommandHandler | None:
         return next((e.commands[name] for e in self.extensions if name in e.commands), None)
@@ -96,6 +111,8 @@ class Handlers:
         return [OutboundMessage(text=f"{text}\n{url}")]
 
     async def unpaired(self, caller: Caller, message: InboundMessage) -> list[OutboundMessage]:
+        if (joined := await self._accept_invite(caller, message)) is not None:
+            return joined
         for extension in self.extensions:
             if extension.on_unpaired is not None:
                 replies = await extension.on_unpaired(caller, message)
@@ -118,7 +135,13 @@ class Handlers:
             # Les boutons ne passent jamais par le modèle (ADR-04).
             return await self._callback(caller, farm, message)
         if message.kind is InboundKind.COMMAND:
+            if (joined := await self._accept_invite(caller, message)) is not None:
+                return joined
             if message.command == "start":
+                if self.fourmy is not None and farm.role == "owner":
+                    status = await self.fourmy.fourmy.status(farm.farm_id)
+                    if status is not None and status.status == "needs_reconnect":
+                        return await self.fourmy.command(caller, farm)
                 access = await self.farms.ekylibre(farm, caller.user_id)
                 # Un lien d'appairage seulement si la connexion Ekylibre est à refaire : une
                 # ferme sans Ekylibre (Fourmy, démo) n'a rien à reconnecter.
@@ -138,11 +161,55 @@ class Handlers:
                 return await self._rights_menu(self.rights, caller, farm)
             if message.command == "lyvre" and self.lyvre is not None:
                 return await self.lyvre.command(caller, farm)
+            if message.command == "fourmy" and self.fourmy is not None:
+                return await self.fourmy.command(caller, farm)
+            if message.command == "inviter":
+                return await self._invite_link(caller, farm)
             if (command := self._command(message.command)) is not None:
                 return await command(caller, farm, message)
         if message.kind is InboundKind.VOICE and self.voice is not None and message.file_id:
             return await self._voice(self.voice, caller, farm, message)
         return await self.assistant(caller, farm, message)
+
+    async def _accept_invite(
+        self, caller: Caller, message: InboundMessage
+    ) -> list[OutboundMessage] | None:
+        """``/start <code>`` d'un lien d'invitation ; ``None`` si ce n'en est pas un."""
+        code = (message.command_args or "").strip()
+        if message.kind is not InboundKind.COMMAND or message.command != "start" or not code:
+            return None
+        try:
+            result = await self.pairing.accept_invite(code, caller.identity_id)
+        except PairingError as exc:
+            # Sans extension pour accueillir l'inconnu, l'erreur de l'invitation est la réponse.
+            if caller.user_id is None and any(e.on_unpaired for e in self.extensions):
+                return None
+            return [OutboundMessage(text=str(exc))]
+        return [OutboundMessage(text=joined_text(result))]
+
+    async def _invite_link(self, caller: Caller, farm: FarmRef) -> list[OutboundMessage]:
+        if farm.role != "owner" or caller.user_id is None:
+            return [OutboundMessage(text=INVITE_OWNER_ONLY)]
+        username = await self.bot_username() if self.bot_username is not None else None
+        if not username:
+            return [OutboundMessage(text="Les invitations ne sont pas disponibles pour le moment.")]
+        try:
+            code = await self.pairing.create_invite(
+                farm.farm_id, caller.user_id, caller.identity_id
+            )
+        except PairingError as exc:
+            return [OutboundMessage(text=str(exc))]
+        hours = int(self.pairing.invite_ttl.total_seconds() // 3600)
+        url = f"https://t.me/{username}?start={code}"
+        return [
+            OutboundMessage(
+                text=(
+                    f"Transmettez ce lien à votre salarié (valable {hours} heures, une seule "
+                    f"personne). En l'ouvrant dans Telegram, il rejoint la ferme {farm.name} et "
+                    f"peut me poser ses questions.\n\n{url}"
+                )
+            )
+        ]
 
     async def _voice(
         self, voice: VoiceService, caller: Caller, farm: FarmRef, message: InboundMessage

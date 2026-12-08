@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from aiffel.actions.service import ActionService
 from aiffel.channels.base import InboundMessage, OutboundMessage
 from aiffel.channels.dispatcher import Dispatcher
+from aiffel.channels.fourmy_menu import FourmyMenu
 from aiffel.channels.handlers import Handlers, placeholder_assistant
 from aiffel.channels.identity import IdentityService
 from aiffel.channels.lyvre_menu import LyvreMenu
@@ -101,6 +102,10 @@ class Services:
             LyvreMenu(self.pairing, self.lyvre, self.settings.public_base_url)
             if self.lyvre is not None
             else None,
+            fourmy=FourmyMenu(self.pairing, self.fourmy, self.settings.public_base_url)
+            if self.fourmy is not None
+            else None,
+            bot_username=self.telegram.username,
         )
 
     def dispatcher(self) -> Dispatcher:
@@ -123,10 +128,11 @@ class Services:
 
     async def notify_paired(self, result: PairingResult) -> None:
         """Confirme le raccordement sur Telegram (meilleur effort)."""
-        await self.notify(
-            result.identity_id,
-            f"Connecté à la ferme {result.farm_name} ✅\n\nEssayez /ferme ou /aide.",
-        )
+        lines = [f"Connecté à la ferme {result.farm_name} ✅", *result.warnings]
+        if result.role == "owner":
+            lines.append("Invitez vos salariés avec /inviter.")
+        lines.append("Posez-moi une question sur la ferme, ou essayez /aide.")
+        await self.notify(result.identity_id, "\n\n".join(lines))
 
     async def aclose(self) -> None:
         for extension in self.extensions:
@@ -204,7 +210,11 @@ def build_services(settings: Settings | None = None) -> Services:
     telegram = TelegramClient(SecretValue(bot_token))
     identities = IdentityService(SecretValue(hash_salt), keyring)
     pairing = PairingService(
-        sessions, keyring, http, timedelta(minutes=settings.pairing_code_ttl_minutes)
+        sessions,
+        keyring,
+        http,
+        timedelta(minutes=settings.pairing_code_ttl_minutes),
+        fourmy=fourmy,
     )
     # Extensions installées (paiement…) : elles complètent l'assemblage ci-dessous.
     # Le répartiteur n'existe qu'une fois tout assemblé : les extensions l'appellent par ce relais.

@@ -132,8 +132,13 @@ class PairingCode(Base):
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Échecs de connexion avec ce code ; au-delà de PAIRING_MAX_ATTEMPTS, le code est inutilisable.
     attempts: Mapped[int] = mapped_column(Integer, server_default="0")
-    # « pair » (appairage) ou « llm_key » (clé d'IA de la ferme) : un code n'ouvre que sa page.
+    # « pair » (appairage), « llm_key », « lyvre », « fourmy » (clés) ou « invite » (salarié) :
+    # un code n'ouvre que sa page.
     purpose: Mapped[str] = mapped_column(String(20), server_default="pair")
+    # Ferme ouverte par une invitation (« invite ») ; vide pour les autres objets.
+    farm_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("farms.id", ondelete="CASCADE")
+    )
 
 
 class Connection(Base):

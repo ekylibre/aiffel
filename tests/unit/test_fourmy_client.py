@@ -92,9 +92,18 @@ async def test_tool_no_longer_open_to_the_key_is_suspended() -> None:
 
 
 async def test_list_tools_follows_the_open_modules() -> None:
-    fake = FakeFourmy(modules={"stocks"})
+    fake = FakeFourmy(modules={"stocks"}, can_propose=False)
     async with fake.running():
         assert await _client(fake).list_tools() == {"fermes", "stock"}
+
+
+async def test_account_tells_whether_the_key_can_propose() -> None:
+    for can_propose in (True, False):
+        fake = FakeFourmy(can_propose=can_propose)
+        async with fake.running():
+            account = await _client(fake).account()
+        assert account.can_propose is can_propose
+        assert "proposer_intervention" not in account.tools  # appelable au lot F3 seulement
 
 
 async def test_refused_key_is_an_auth_error_without_the_key() -> None:
