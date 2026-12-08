@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aiffel import __version__
 from aiffel.app.container import Services, build_services, is_fully_configured
+from aiffel.app.fourmy_routes import fourmy_router
 from aiffel.app.lyvre_routes import lyvre_router
 from aiffel.app.telegram_routes import telegram_router
 from aiffel.app.web_routes import llm_key_router, web_router
@@ -54,8 +55,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 settings.ekylibre_allowed_domains,
                 services.notify_paired,
                 secure_cookies=settings.public_base_url.startswith("https://"),
+                fourmy_default_url=settings.fourmy_default_url,
             )
         )
+        if services.fourmy is not None:
+            app.include_router(
+                fourmy_router(
+                    services.pairing,
+                    services.farms,
+                    services.fourmy,
+                    services.notify,
+                    settings.fourmy_default_url,
+                    secure_cookies=settings.public_base_url.startswith("https://"),
+                )
+            )
         if services.lyvre is not None:
             app.include_router(
                 lyvre_router(

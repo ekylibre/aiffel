@@ -3,4 +3,5 @@
 {% block content %}
 <h1>C'est fait ✅</h1>
 <p>Votre compte est relié à la ferme <strong>{{ farm_name }}</strong>. Vous pouvez fermer cette page et revenir sur Telegram.</p>
+{% for warning in warnings or [] %}<p class="error" role="status">{{ warning }}</p>{% endfor %}
 {% endblock %}

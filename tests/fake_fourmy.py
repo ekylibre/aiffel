@@ -4,8 +4,7 @@ Comme Fourmy, il n'expose que les outils des modules ouverts à la clé, refuse 
 par un HTTP 401 sur toute la requête, et répond aux refus métier par un résultat d'outil en erreur.
 
     fake = FakeFourmy(modules={"parcels"})
-    async with fake.running():
-        client = FourmyMcp("https://fourmy.test", SecretValue(FOURMY_KEY), http_factory=fake.http)
+    client = FourmyMcp("https://fourmy.test", SecretValue(FOURMY_KEY), http_factory=fake.http)
 """
 
 from __future__ import annotations
@@ -47,12 +46,13 @@ class FakeFourmy:
     farm_name: str = "GAEC des Essais"
     modules: set[str] = field(default_factory=lambda: {"parcels", "interventions"})
     farms: int = 1
+    # La clé ouvre les Interventions en écriture : l'outil proposer_intervention est listé.
+    can_propose: bool = True
     revoked: bool = False
     # Nombre d'appels d'outil qui répondront « Trop d'appels » (429 de l'API, comme Fourmy).
     rate_limited: int = 0
     calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     api_keys: list[str] = field(default_factory=list)
-    _app: Any = None
 
     def _server(self) -> MCPServer:
         server = MCPServer("fourmy")
@@ -109,43 +109,51 @@ class FakeFourmy:
                     raise ToolError("Trop d'appels : réessayez dans une minute.")
                 return {"articles": [{"nom": "Ammonitrate 27", "quantite": 3.5, "unite": "t"}]}
 
+        if self.can_propose:
+
+            @server.tool(
+                name="proposer_intervention",
+                description="Propose une intervention, validée dans Fourmy.",
+            )
+            async def proposer_intervention(intervention: str) -> dict[str, Any]:
+                self.calls.append(("proposer_intervention", {"intervention": intervention}))
+                return {"proposition": "pr-1", "statut": "en_attente"}
+
         return server
 
-    @asynccontextmanager
-    async def running(self) -> AsyncIterator[FakeFourmy]:
+    async def _asgi(self, scope: Any, receive: Any, send: Any) -> None:
+        """Un serveur MCP sans état par requête, comme Fourmy (réglages lus à chaque appel)."""
+        if scope["type"] != "http":
+            return
+        key = dict(scope["headers"]).get(b"x-api-key", b"").decode()
+        self.api_keys.append(key)
+        if self.revoked or key != self.key:
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 401,
+                    "headers": [(b"content-type", b"application/json")],
+                }
+            )
+            await send({"type": "http.response.body", "body": _UNAUTHORIZED})
+            return
         server = self._server()
         app = server.streamable_http_app(
             stateless_http=True,
             json_response=True,
             transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
         )
-
-        async def guarded(scope: Any, receive: Any, send: Any) -> None:
-            if scope["type"] == "http":
-                key = dict(scope["headers"]).get(b"x-api-key", b"").decode()
-                self.api_keys.append(key)
-                if self.revoked or key != self.key:
-                    await send(
-                        {
-                            "type": "http.response.start",
-                            "status": 401,
-                            "headers": [(b"content-type", b"application/json")],
-                        }
-                    )
-                    await send({"type": "http.response.body", "body": _UNAUTHORIZED})
-                    return
+        async with server.session_manager.run():
             await app(scope, receive, send)
 
-        self._app = guarded
-        async with server.session_manager.run():
-            yield self
-        self._app = None
+    @asynccontextmanager
+    async def running(self) -> AsyncIterator[FakeFourmy]:
+        """Compatibilité : le faux n'a plus besoin d'être démarré."""
+        yield self
 
     def http(self, headers: dict[str, str]) -> httpx2.AsyncClient:
         """Fabrique ``http_factory`` de :class:`FourmyMcp` : le transport mène au faux."""
-        if self._app is None:
-            raise RuntimeError("FakeFourmy.running() n'est pas ouvert")
-        return httpx2.AsyncClient(transport=httpx2.ASGITransport(app=self._app), headers=headers)
+        return httpx2.AsyncClient(transport=httpx2.ASGITransport(app=self._asgi), headers=headers)
 
 
 async def public_dns(host: str) -> list[str]:

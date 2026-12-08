@@ -136,6 +136,18 @@ le déploiement : `python -m aiffel.channels.telegram.webhook set` enregistre le
   jamais dans les erreurs ni les journaux). Savoir-faire `runtime/skills/diagnostiquer-photo` :
   nuance selon le score, cite Pl@ntNet, aucun traitement prescrit sur la seule photo.
 
+## Fourmy (T2, lots F1 et F2)
+
+- Connecteur `aiffel/connectors/fourmy/client.py` (MCP, clé `fmy_…` par ferme dans `x-api-key`,
+  **liste fermée** d'outils : lectures de l'instantané `tool_schemas.json`, régénéré par
+  `scripts/sync_fourmy_tools.py` ; aucun dépôt avant F3). Service `aiffel/fourmy.py` (connexion
+  `connector='fourmy'`, `tenant` = ferme Fourmy, `scopes` = outils ouverts). Outils `fourmy_<nom>`.
+- Appairage libre (`PairingService.complete_fourmy`, page `/connect`) : la clé crée ou retrouve la
+  ferme ; la personne devient exploitante (`FIRST_MEMBER_ROLE`, hypothèse H1). `/inviter` donne un
+  lien `t.me/<bot>?start=<code>` (48 h, usage unique) : `/start <code>` ajoute un salarié.
+  `/fourmy` (exploitant) change la clé, de la même ferme Fourmy seulement.
+- Tests : `tests/fake_fourmy.py`, vrai serveur MCP en mémoire (`httpx2.ASGITransport`).
+
 ## Comptabilité (Lyvre, T4)
 
 - Raccordement par l'exploitant : `/lyvre` sur Telegram (`aiffel/channels/lyvre_menu.py`) envoie un

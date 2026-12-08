@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     # Fourmy (gestion de la ferme, T2) : domaines acceptés pour l'installation ; vide (mode libre) :
     # toute adresse https qui ne désigne que des adresses IP publiques.
     fourmy_allowed_domains: tuple[str, ...] = ()
+    # Adresse proposée sur la page de raccordement (vide : l'exploitant la saisit).
+    fourmy_default_url: str = ""
 
     # Moteur d'agent (A4). Modèle et effort modifiables sans toucher au code (NF-SOB).
     # Fournisseur : « anthropic » (API directe) ou « openrouter » (Mistral, DeepSeek, Qwen…).
