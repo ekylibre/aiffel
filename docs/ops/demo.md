@@ -63,7 +63,8 @@ l'étiquette `ekylibre.backup=false` : `ek-backup` ne la sauvegarde pas (recharg
    ```bash
    python -m aiffel_demo load            # dernière version publiée de demo-data
    ```
-   La sortie doit montrer `fourmy: ok`. Ou depuis l'extérieur :
+   La sortie doit montrer `fourmy: ok` : la clé de Duke est enregistrée comme connexion Fourmy de
+   la ferme de démo (connecteur du cœur, depuis F4). Ou depuis l'extérieur :
    ```bash
    curl -fsS -X POST -H "Authorization: Bearer $AIFFEL_DEMO_ADMIN_TOKEN" https://demo.aiffel.org/demo/reload
    curl -fsS -H "Authorization: Bearer $AIFFEL_DEMO_ADMIN_TOKEN" https://demo.aiffel.org/demo/status
@@ -96,7 +97,8 @@ l'étiquette `ekylibre.backup=false` : `ek-backup` ne la sauvegarde pas (recharg
 
 | Symptôme | Piste |
 | --- | --- |
-| `load` : `fourmy: erreur …` | démo Fourmy arrêtée, alias lan-relay absent ou clé `FOURMY_DEMO_API_KEY` différente de celle chargée dans Fourmy. |
+| `load` : `fourmy: erreur …` | démo Fourmy arrêtée, alias lan-relay absent, clé `FOURMY_DEMO_API_KEY` différente de celle chargée dans Fourmy, ou `AIFFEL_FOURMY_ALLOWED_DOMAINS` vide (« Adresse Fourmy non reconnue » : l'alias lan-relay est une adresse privée). |
+| `load` : `fourmy: raccordé, mais la clé ouvre la ferme « … »` | la clé de Duke ouvre une autre ferme que celle du jeu : recharger la démo Fourmy. |
 | Duke : « la démo n'est pas prête » | ferme pas encore chargée (`load`). |
 | Duke : « budget d'IA de la journée dépensé » | budget du jour atteint ; attendre minuit (Paris) ou relever `AIFFEL_DEMO_DAILY_EUR`. |
 | `/demo/reload` répond 404 | `AIFFEL_DEMO_ADMIN_TOKEN` vide ou de moins de 32 caractères. |

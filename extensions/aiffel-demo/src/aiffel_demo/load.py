@@ -2,9 +2,14 @@
 
 La ferme d'Aiffel porte l'identifiant de la ferme Fourmy du jeu (``farm.uuid``) : elle est créée
 au premier chargement, puis remise à zéro à chaque chargement (conversations et messages,
-propositions en attente, mémoire, visiteurs et leurs identités de canal). Le journal d'audit n'est jamais
-effacé : le rechargement y est inscrit. Fourmy et Lyvre sont lus par les outils de l'extension
-avec les clés de l'environnement : aucune connexion ni secret n'est enregistré dans le coffre.
+propositions déposées, mémoire, visiteurs et leurs identités de canal). Le journal d'audit n'est jamais
+effacé : le rechargement y est inscrit.
+
+Fourmy passe par le connecteur du cœur (F4) : le chargeur enregistre la clé de Duke
+(``FOURMY_DEMO_API_KEY``) comme connexion Fourmy de la ferme de démo, avec
+``FourmyService.connect`` (clé vérifiée chez Fourmy, chiffrée dans le coffre). La connexion est
+au nom d'un utilisateur technique du chargeur, jamais d'un visiteur. Lyvre reste lu par les
+outils de l'extension avec la clé de service de la démo.
 """
 
 from __future__ import annotations
@@ -15,19 +20,32 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import delete
+from sqlalchemy import delete, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aiffel.db import audit
-from aiffel.db.models import Conversation, Deposit, Farm, FarmMemory, Membership
+from aiffel.db.models import Conversation, Deposit, Farm, FarmMemory, Membership, User
 from aiffel.db.session import farm_session
-from aiffel.vault import Keyring
+from aiffel.fourmy import FourmyConnectError, FourmyService
+from aiffel.vault import Keyring, SecretValue
 from aiffel.vault.crypto import new_wrapped_data_key
 from aiffel_demo.bundle import DemoBundle
 from aiffel_demo.journal import DemoState
 from aiffel_demo.visitors import Visitors
 
 Caller = Callable[[str, dict[str, Any]], Awaitable[Any]]
+# Utilisateur technique au nom duquel la connexion Fourmy de la démo est enregistrée.
+LOADER_KEY = "loader_user_id"
+LOADER_NAME = "Chargeur de la démo"
+
+
+@dataclass(frozen=True)
+class DemoFourmy:
+    """Fourmy de la démo : connecteur du cœur, adresse et clé de Duke (environnement)."""
+
+    service: FourmyService
+    url: str
+    key: SecretValue
 
 
 @dataclass
@@ -47,7 +65,7 @@ async def load_demo(
     state: DemoState,
     bundle: DemoBundle,
     *,
-    fourmy: Caller | None = None,
+    fourmy: DemoFourmy | None = None,
     lyvre: Caller | None = None,
     llm_model: str = "haiku",
 ) -> LoadResult:
@@ -73,6 +91,7 @@ async def load_demo(
             await session.execute(delete(model).where(model.farm_id == farm_id))
         # Visiteurs (utilisateurs, identités de canal) : ils reverront l'avertissement.
         visitors = await Visitors.reset(session)
+        loader = await _loader(session, state)
         await audit.append(
             session,
             farm_id,
@@ -90,12 +109,39 @@ async def load_demo(
         )
 
     result = LoadResult(bundle.ref, bundle.version, farm_id, name, created, now)
-    # Vérification : les deux sources répondent avec la clé de Duke (sans bloquer le chargement).
+    # Raccordement de Fourmy et vérification de Lyvre (sans bloquer le chargement).
     if fourmy is not None:
-        result.checks["fourmy"] = await _check(fourmy, "fermes", name)
+        result.checks["fourmy"] = await _connect_fourmy(fourmy, farm_id, loader, name)
     if lyvre is not None:
         result.checks["lyvre"] = await _check(lyvre, "get_context", None)
     return result
+
+
+async def _loader(session: AsyncSession, state: DemoState) -> uuid.UUID:
+    """Utilisateur technique du chargeur (créé au premier chargement, gardé ensuite)."""
+    value = await session.scalar(
+        text("SELECT value FROM aiffel.demo_state WHERE key = :k"), {"k": LOADER_KEY}
+    )
+    if value and await session.get(User, uuid.UUID(str(value))) is not None:
+        return uuid.UUID(str(value))
+    user = User(display_name=LOADER_NAME)
+    session.add(user)
+    await session.flush()
+    await state.set(session, **{LOADER_KEY: str(user.id)})
+    return user.id
+
+
+async def _connect_fourmy(
+    fourmy: DemoFourmy, farm_id: uuid.UUID, loader: uuid.UUID, name: str
+) -> str:
+    """Connexion Fourmy de la ferme de démo (remplace la précédente, remet ``active``)."""
+    try:
+        account = await fourmy.service.connect(farm_id, loader, fourmy.url, fourmy.key)
+    except FourmyConnectError as exc:
+        return f"erreur : {str(exc)[:200]}"
+    if account.farm_name != name:
+        return f"raccordé, mais la clé ouvre la ferme « {account.farm_name} »"
+    return "ok"
 
 
 async def _check(call: Caller, tool: str, expected: str | None) -> str:

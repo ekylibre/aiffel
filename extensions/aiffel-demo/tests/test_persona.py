@@ -1,15 +1,15 @@
-"""Persona de Duke : contenu de la démo chargé par-dessus celui du cœur, outils cités existants."""
+"""Persona de la démo : chargée par-dessus Duke du cœur, outils cités existants."""
 
 import re
 import uuid
 
 from aiffel_demo.extension import RUNTIME_DIR
-from aiffel_demo.fourmy import fourmy_tools
 from aiffel_demo.golden import Case, judge, load_cases
 from aiffel_demo.lyvre import lyvre_demo_tools
 
 from aiffel.orchestrator.runtime import AgentRuntime
 from aiffel.tools.catalog import phase1_tools
+from aiffel.tools.fourmy import fourmy_tools
 
 
 async def _none(*_: object) -> uuid.UUID | None:
@@ -19,7 +19,7 @@ async def _none(*_: object) -> uuid.UUID | None:
 def _tool_names() -> set[str]:
     specs = [
         *phase1_tools(),
-        *fourmy_tools(_none, _none),  # type: ignore[arg-type]
+        *fourmy_tools(),
         *lyvre_demo_tools(_none, _none),  # type: ignore[arg-type]
     ]
     return {spec.name for spec in specs}
@@ -28,11 +28,12 @@ def _tool_names() -> set[str]:
 def test_duke_replaces_the_core_assistant() -> None:
     runtime = AgentRuntime.load(overlays=[RUNTIME_DIR])
     prompt = runtime.stable_prompt()
-    assert runtime.agent.body.startswith("Tu es Duke")
+    assert runtime.agent.body.startswith("Tu es Duke") and "GAEC JOULIN" in runtime.agent.body
     assert "remise à zéro chaque nuit" in prompt and "ekylibre_" not in prompt
-    # Savoir-faire du cœur toujours là (expliquer-terme), ceux de la démo en plus ou à la place.
+    # Savoir-faire du cœur (Fourmy depuis F4) ; la démo ne remplace que la compta.
     assert {"expliquer-terme", "verifier-conformite", "consulter-donnees"} <= runtime.skills.keys()
     assert "Fourmy" in runtime.skills["consulter-donnees"].description
+    assert "tous les visiteurs" in runtime.skills["consulter-compta"].body
 
 
 def test_demo_content_only_names_tools_that_exist() -> None:

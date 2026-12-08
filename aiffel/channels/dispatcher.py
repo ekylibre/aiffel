@@ -26,9 +26,10 @@ class Caller:
 Handler = Callable[[Caller, InboundMessage], Awaitable[list[OutboundMessage]]]
 
 WELCOME = (
-    "Bonjour, je suis Aiffel, l'assistant de votre exploitation. 🌾\n\n"
-    "Je peux enregistrer vos interventions dans Ekylibre et répondre à vos questions sur vos "
-    "données. Pour commencer, il faut relier ce compte Telegram à votre ferme."
+    "Bonjour, je suis Duke 🦉, l'assistant Aiffel de votre ferme.\n\n"
+    "Je réponds à vos questions sur la ferme et je propose dans Fourmy les interventions que "
+    "vous me dictez : le responsable de la ferme les valide dans Fourmy. Pour commencer, il faut "
+    "relier ce compte Telegram à votre ferme."
 )
 NOT_PAIRED = (
     "Ce compte Telegram n'est pas encore relié à une ferme. Envoyez /start pour vous connecter."

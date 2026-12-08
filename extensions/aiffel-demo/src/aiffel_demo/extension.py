@@ -13,13 +13,14 @@ import structlog
 
 from aiffel.connectors.lyvre.client import LyvreClient
 from aiffel.extensions import CoreServices, Extension, Periodic
+from aiffel.fourmy import FourmyService
 from aiffel.providers.catalog import by_key
-from aiffel.vault import SecretValue
+from aiffel.settings import Settings
+from aiffel.vault import Keyring, SecretValue
 from aiffel_demo.budget import DailyBudget, Pricing, parse_prices
 from aiffel_demo.export import Exporter
-from aiffel_demo.fourmy import FourmyMcp, fourmy_tools
 from aiffel_demo.journal import DemoState, Journal
-from aiffel_demo.load import Caller
+from aiffel_demo.load import Caller, DemoFourmy
 from aiffel_demo.lyvre import lyvre_demo_tools
 from aiffel_demo.routes import admin_router
 from aiffel_demo.s3 import S3Client
@@ -30,18 +31,32 @@ from aiffel_demo.web import web_router
 
 log = structlog.get_logger()
 
-# Persona de Duke et savoir-faire de la démo (remplacent ceux du cœur du même nom).
+# Persona de la démo (ferme fictive, visiteurs) et savoir-faire propres à la démo : ils remplacent
+# ceux du cœur du même nom. Fourmy passe par le connecteur du cœur (connexion créée par ``load``),
+# qui annonce lui-même « Fourmy : connecté » dans le contexte.
 RUNTIME_DIR = Path(__file__).with_name("runtime")
-FOURMY_LINE = "- Fourmy (gestion de la ferme) : connecté"
 LYVRE_LINE = "- Lyvre (comptabilité) : connecté, en lecture"
-DEMO_LINE = "- Ferme de démonstration partagée, remise à zéro chaque nuit"
+DEMO_LINE = (
+    "- Ferme de démonstration partagée (jeu ekylibre/demo-data, CC-BY-SA-4.0), remise à zéro "
+    "chaque nuit"
+)
 
 
-def sources(settings: DemoSettings, http: httpx.AsyncClient) -> tuple[Caller, Caller | None]:
-    """Appels aux outils de Fourmy et de Lyvre avec les clés de la démo."""
+def sources(
+    settings: DemoSettings,
+    http: httpx.AsyncClient,
+    core: Settings,
+    sessions: Any,
+    keyring: Keyring,
+) -> tuple[DemoFourmy, Caller | None]:
+    """Fourmy de la démo (connecteur du cœur, clé de Duke) et appels aux outils de Lyvre."""
     if settings.fourmy_demo_api_key is None:
         raise RuntimeError("AIFFEL_DEMO=1 sans FOURMY_DEMO_API_KEY : Duke n'aurait pas Fourmy.")
-    fourmy = FourmyMcp(settings.demo_fourmy_url, settings.fourmy_demo_api_key.get_secret_value())
+    fourmy = DemoFourmy(
+        FourmyService(sessions, keyring, core.fourmy_allowed_domains),
+        settings.demo_fourmy_url,
+        SecretValue(settings.fourmy_demo_api_key.get_secret_value()),
+    )
     lyvre: Caller | None = None
     if settings.lyvre_demo_service_key is not None:
         lyvre = LyvreClient(
@@ -51,7 +66,7 @@ def sources(settings: DemoSettings, http: httpx.AsyncClient) -> tuple[Caller, Ca
         ).call
     else:
         log.warning("demo.lyvre_key_missing")
-    return fourmy.call, lyvre
+    return fourmy, lyvre
 
 
 def exporter(settings: DemoSettings, sessions: Any, http: httpx.AsyncClient) -> Exporter | None:
@@ -76,7 +91,7 @@ def build(core: CoreServices, settings: DemoSettings | None = None) -> Extension
     if not settings.aiffel_demo:
         return None
     http = httpx.AsyncClient(follow_redirects=False)
-    fourmy, lyvre = sources(settings, http)
+    fourmy, lyvre = sources(settings, http, core.settings, core.sessions, core.keyring)
     state = DemoState(core.sessions)
     salt = core.settings.hash_salt
     key = salt.get_secret_value().encode() if salt else b"aiffel-demo"
@@ -92,14 +107,12 @@ def build(core: CoreServices, settings: DemoSettings | None = None) -> Extension
     async def context_lines(farm_id: uuid.UUID) -> list[str]:
         if farm_id != await state.farm_id():
             return []
-        return [FOURMY_LINE, *([LYVRE_LINE] if lyvre else []), DEMO_LINE]
+        return [*([LYVRE_LINE] if lyvre else []), DEMO_LINE]
 
     export = exporter(settings, core.sessions, http)
     periodic = [Periodic("demo_export", timedelta(hours=1), export.tick)] if export else []
 
-    tools = fourmy_tools(fourmy, state.farm_id)
-    if lyvre is not None:
-        tools += lyvre_demo_tools(lyvre, state.farm_id)
+    tools = lyvre_demo_tools(lyvre, state.farm_id) if lyvre is not None else []
     return Extension(
         name="demo",
         tools=tools,

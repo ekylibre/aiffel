@@ -91,6 +91,11 @@ le déploiement : `python -m aiffel.channels.telegram.webhook set` enregistre le
 
 ## Agent (A4)
 
+- L'agent s'appelle **Duke 🦉**, « l'assistant Aiffel de votre ferme » (F4) : persona générique dans
+  `runtime/agents/assistant/AGENT.md`, sans nom de ferme (il vient de la partie volatile). Le
+  produit reste Aiffel. Les savoir-faire de données passent par les outils `fourmy_*`
+  (`consulter-donnees`, `enregistrer-intervention`, `verifier-conformite`) ; Ekylibre n'y figure
+  plus que comme repli pour une ferme encore raccordée (jusqu'à F6).
 - Boucle d'outils maison sur l'API Messages (`aiffel/orchestrator/`), modèle `AIFFEL_LLM_MODEL`
   (Claude Opus 5.5 par défaut), effort `AIFFEL_LLM_EFFORT`, repli serveur `fallbacks: "default"`.
 - Prompt système = partie **stable** (agent, règles, index des savoir-faire : mise en cache, identique
@@ -143,7 +148,7 @@ le déploiement : `python -m aiffel.channels.telegram.webhook set` enregistre le
   jamais dans les erreurs ni les journaux). Savoir-faire `runtime/skills/diagnostiquer-photo` :
   nuance selon le score, cite Pl@ntNet, aucun traitement prescrit sur la seule photo.
 
-## Fourmy (T2, lots F1 à F3)
+## Fourmy (T2, lots F1 à F4)
 
 - Connecteur `aiffel/connectors/fourmy/client.py` (MCP, clé `fmy_…` par ferme dans `x-api-key`,
   **liste fermée** d'outils : lectures de l'instantané `tool_schemas.json`, régénéré par
@@ -154,6 +159,11 @@ le déploiement : `python -m aiffel.channels.telegram.webhook set` enregistre le
   lien `t.me/<bot>?start=<code>` (48 h, usage unique) : `/start <code>` ajoute un salarié.
   `/fourmy` (exploitant) change la clé, de la même ferme Fourmy seulement.
 - Tests : `tests/fake_fourmy.py`, vrai serveur MCP en mémoire (`httpx2.ASGITransport`).
+- Banc de Duke : `uv run python -m tests.eval.run_golden` (vrai modèle, 19 questions de
+  `tests/eval/golden.yaml` sur la ferme fictive de `tests/eval/golden.py`, score sur les outils
+  appelés ; rapport dans `tests/eval/reports/`).
+- Démo : `aiffel_demo load` enregistre la clé de Duke comme connexion Fourmy de la ferme de démo ;
+  l'extension n'a plus de client Fourmy (instance de démo : `AIFFEL_FOURMY_ALLOWED_DOMAINS`).
 
 ## Comptabilité (Lyvre, T4)
 

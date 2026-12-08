@@ -9,6 +9,7 @@ instance de démo.
 | `AIFFEL_DEMO=1` | active l'extension |
 | `DEMO_FOURMY_URL` | Fourmy de la démo (défaut `https://demo.fourmy.org`) |
 | `FOURMY_DEMO_API_KEY` | clé `fmy_…` de Duke, la même que celle du chargeur de Fourmy (obligatoire) |
+| `AIFFEL_FOURMY_ALLOWED_DOMAINS` | réglage du cœur ; `["fourmy.org"]` dans `compose.demo.yml` (l'alias lan-relay de `demo.fourmy.org` est une adresse privée) |
 | `DEMO_LYVRE_URL` | Lyvre de la démo (défaut `https://demo.lyvre.org`) |
 | `LYVRE_DEMO_SERVICE_KEY` | clé `lyv_…` de lecture du dossier de démo (sans elle : pas d'outils Lyvre) |
 | `AIFFEL_DEMO_ADMIN_TOKEN` | jeton de `POST /demo/reload` et `GET /demo/status` (32 caractères au moins) |
@@ -23,18 +24,21 @@ Les visiteurs sont pseudonymisés dans le journal par un HMAC dont la clé est `
 
 Ce qu'elle ajoute (lots W3.2 à W3.8) :
 
-- outils `fourmy_<nom>` (MCP de Fourmy, schémas figés dans `fourmy_tools.json`, régénérés par
-  `python -m aiffel_demo.sync_tools`), pour la ferme de démo seulement ; `fourmy_proposer_intervention`
-  dépose une proposition que le responsable valide dans Fourmy ;
+- Fourmy par le **connecteur du cœur** (F4) : le chargement enregistre `FOURMY_DEMO_API_KEY` comme
+  connexion Fourmy de la ferme de démo (`FourmyService.connect`, clé chiffrée dans le coffre, au nom
+  d'un utilisateur technique « Chargeur de la démo »). Les outils `fourmy_<nom>`, le dépôt des
+  propositions et leur suivi sont ceux du cœur ; l'extension n'a plus de client Fourmy ;
 - journal des échanges (`demo_turns`, `demo_tool_calls`) par les crochets `on_turn` et
   `on_tool_call` du cœur ; tables `demo_state`, `demo_budget_days`, `demo_exports` ;
 - outils `lyvre_<nom>` de la démo (lecture seule, clé de service) : mêmes noms que ceux du cœur,
   qu'ils remplacent, mais ouverts aux visiteurs salariés et limités à la ferme de démo ;
-- lignes « Fourmy : connecté », « Lyvre : connecté » dans le contexte du prompt de la ferme de démo ;
+- lignes « Lyvre : connecté » et « ferme de démonstration partagée » dans le contexte du prompt de la
+  ferme de démo (« Fourmy : connecté » vient du cœur) ;
 - chargement idempotent (`python -m aiffel_demo load [--ref TAG | --path DIR]`, `POST /demo/reload`) :
   partie `aiffel/` du jeu vérifiée par le manifeste ; ferme d'Aiffel au même identifiant que la
   ferme Fourmy, créée puis remise à zéro (conversations, propositions, mémoire, adhésions ; le
-  journal d'audit est conservé) ; vérification que Fourmy et Lyvre répondent. Les alias de
+  journal d'audit est conservé) ; raccordement de Fourmy (connexion remplacée et remise `active`)
+  et vérification que Lyvre répond. Les alias de
   `farm.yml` ne sont pas chargés : ils répètent les noms de Fourmy ;
 - visiteurs sans appairage (crochet `on_unpaired`) : au premier message, Telegram ou web,
   l'avertissement (fil public, conservation 12 mois, contact) puis un « Visiteur NNNN » salarié
@@ -55,11 +59,10 @@ Ce qu'elle ajoute (lots W3.2 à W3.8) :
   jusqu'au lendemain ; sinon plafond de jetons du tour = reste du jour au prix de l'entrée du
   modèle de la plateforme (`AIFFEL_LLM_MODEL`). Un modèle inconnu est compté au prix du plus cher.
   Avec 1 € : quelques dizaines de tours sur Claude Opus 5.5, plusieurs centaines sur Haiku 5.5. ;
-- persona de Duke (`runtime/`, chargé par-dessus le contenu du cœur avec `runtime_dir`) : agent,
-  règles propres (sources Fourmy, propositions déposées pour le responsable de la ferme après
-  accord du visiteur, démonstration publique) et savoir-faire réécrits pour les outils Fourmy et
-  Lyvre (`consulter-donnees`, `enregistrer-intervention`, `consulter-compta`,
-  `diagnostiquer-photo`, `rechercher-produit-phyto`, nouveau `verifier-conformite`) ;
+- persona de la démo (`runtime/`, chargé par-dessus Duke du cœur avec `runtime_dir`) : agent
+  (ferme fictive GAEC JOULIN, visiteurs), règle `06-demo.md` (démonstration publique) et
+  `consulter-compta` (Lyvre ouvert à tous les visiteurs). Le reste (sources, dépôt des
+  propositions, savoir-faire Fourmy) est celui du cœur depuis F4 ;
 - vingt et une questions types (`golden.yaml`) : `python -m aiffel_demo golden --out duke.md` les pose
   à l'instance comme des visiteurs web et écrit un rapport (outils appelés, réponse, coût, durée).
   Ce sont de vrais tours : quelques centimes sur Haiku 5.5, comptés dans le budget du jour, et
@@ -68,8 +71,5 @@ Ce qu'elle ajoute (lots W3.2 à W3.8) :
 Développement :
 
 ```bash
-uv pip install -e extensions/aiffel-demo
-uv run --no-sync pytest -q extensions/aiffel-demo/tests
-# avec une démo Fourmy locale chargée (node dist/cli/demo-load.js --path ../demo-data) :
-FOURMY_DEMO_TEST_URL=http://127.0.0.1:3000 FOURMY_DEMO_API_KEY=fmy_… uv run --no-sync pytest -q extensions/aiffel-demo/tests
+uv run --with-editable ./extensions/aiffel-demo pytest -q extensions/aiffel-demo/tests
 ```

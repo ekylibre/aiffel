@@ -47,11 +47,12 @@ async def _load(ref: str, path: Path | None) -> int:
     async with httpx.AsyncClient(follow_redirects=False) as http:
         try:
             sessions = make_sessionmaker(engine)
-            fourmy, lyvre = sources(demo, http)
+            keyring = Keyring.parse(core.master_key.get_secret_value())
+            fourmy, lyvre = sources(demo, http, core, sessions, keyring)
             service = DemoService(
                 demo,
                 sessions,
-                Keyring.parse(core.master_key.get_secret_value()),
+                keyring,
                 DemoState(sessions),
                 http,
                 fourmy,
