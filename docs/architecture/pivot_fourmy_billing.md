@@ -210,6 +210,10 @@ Ajouts minimaux (cadrage détaillé dans T5) :
 ### 4.1 Aiffel → Fourmy (connecteur T-F)
 
 Mêmes couvertures fonctionnelles que B1–B4 d'Ekylibre, portées sur Fourmy.
+
+> **Supersédé le 2026-12-08** par [`t2_fourmy_duke.md`](t2_fourmy_duke.md) : Fourmy expose un MCP et
+> des propositions validées dans Fourmy (ADR-12), accès par clé par ferme (ADR-13). L'ébauche ci-dessous
+> est gardée pour mémoire.
 Auth : jeton Fourmy en `Authorization: Bearer ...` ; en-tête `X-Tenant` si
 Fourmy est multi-tenant (à confirmer).
 
