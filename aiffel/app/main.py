@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -13,7 +13,7 @@ from aiffel.app.container import Services, build_services, is_fully_configured
 from aiffel.app.fourmy_routes import fourmy_router
 from aiffel.app.lyvre_routes import lyvre_router
 from aiffel.app.telegram_routes import telegram_router
-from aiffel.app.web_routes import llm_key_router, templates, web_router
+from aiffel.app.web_routes import llm_key_router, web_router
 from aiffel.db.session import make_engine, make_sessionmaker
 from aiffel.logging import configure_logging
 from aiffel.settings import Settings, get_settings
@@ -24,8 +24,8 @@ from aiffel.vault import SecretValue
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
-    # Pied des pages web : code source de la version qui tourne (AGPL, article 13).
-    templates.env.globals["source_url"] = source_url(settings.source_url, settings.commit)
+    # Code source de la version qui tourne (AGPL, article 13) : lien du pied des pages, ``/source``.
+    source = source_url(settings.source_url, settings.commit)
 
     services: Services | None = build_services(settings) if is_fully_configured(settings) else None
     engine: AsyncEngine | None = services.engine if services else None
@@ -111,6 +111,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except Exception:
             return JSONResponse({"status": "unavailable", "database": "injoignable"}, 503)
         return {"status": "ready", "database": "ok"}
+
+    @app.get("/source", include_in_schema=False)
+    async def source_code() -> RedirectResponse:
+        return RedirectResponse(source, status_code=302)
 
     return app
 

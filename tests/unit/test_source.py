@@ -45,3 +45,15 @@ async def test_source_is_answered_even_without_a_paired_farm() -> None:
     replies = await handlers.unpaired(caller, message)
     assert len(replies) == 1
     assert "AGPL-3.0-only" in replies[0].text and "https://exemple.org/aiffel" in replies[0].text
+
+
+def test_web_source_redirects_to_the_configured_repository() -> None:
+    from fastapi.testclient import TestClient
+
+    from aiffel.app.main import create_app
+    from aiffel.settings import Settings
+
+    app = create_app(Settings(source_url="https://codeberg.org/ferme/aiffel", commit="a1b2c3d"))
+    response = TestClient(app).get("/source", follow_redirects=False)
+    assert response.status_code == 302
+    assert response.headers["location"] == "https://codeberg.org/ferme/aiffel/tree/a1b2c3d"
