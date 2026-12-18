@@ -1,0 +1,49 @@
+# Nouveautés d'Aiffel : source unique du numéro de version et de la page « Nouveautés » du site aiffel.org.
+# Schéma repris de Lyvre : version AAAA.MM.N (année, mois, rang dans le mois), la plus récente en tête.
+# kind : new | improved | fixed | action ; text : pour l'utilisateur, sans jargon interne.
+# Ajouter les entrées à venir sous « next » : elles ne sont pas publiées tant qu'elles n'ont pas de version.
+next: []
+versions:
+- version: 2026.12.0
+  date: 2026-12-08
+  title: Duke, Fourmy et Lyvre
+  entries:
+  - kind: new
+    text: >-
+      Duke — l'assistant d'Aiffel a un nom. Il répond sur Telegram, à l'écrit ou à la voix, à partir des logiciels
+      de la ferme, et dit d'où vient chaque chiffre.
+  - kind: new
+    text: >-
+      Fourmy — Duke lit la ferme dans Fourmy : parcelles, assolement, interventions faites et prévues, stocks,
+      matériels, registre phytosanitaire. La ferme se raccorde avec une clé créée dans Fourmy, depuis le lien que donne /start.
+  - kind: new
+    text: >-
+      Propositions dans Fourmy — quand vous décrivez un travail, Duke dépose une proposition d'intervention dans
+      Fourmy, avec votre nom. Le responsable l'accepte, la corrige ou la refuse dans Fourmy, et Duke vous prévient de
+      sa décision.
+  - kind: new
+    text: >-
+      Lyvre — l'exploitant peut interroger la comptabilité de la ferme tenue dans Lyvre (soldes, factures,
+      échéances), et envoyer la photo d'une facture : Duke prépare un brouillon d'achat, à vérifier dans Lyvre.
+  - kind: new
+    text: >-
+      Équipe — l'exploitant invite ses salariés avec la commande /inviter. Chacun voit ce que son rôle permet.
+  - kind: new
+    text: >-
+      Démo en ligne — Duke répond sur la ferme fictive du GAEC JOULIN, à essayer sur demo.aiffel.org sans
+      compte ni installation.
+  - kind: new
+    text: >-
+      Installation libre — Aiffel s'installe sur votre serveur avec Docker, avec votre propre clé d'IA et votre bot
+      Telegram.
+  - kind: improved
+    text: >-
+      Validation — rien n'est écrit en définitif par Aiffel. La validation se fait dans le logiciel concerné, par la
+      personne qui en a le droit, et non plus par un bouton dans la conversation.
+  - kind: improved
+    text: >-
+      Voix et photos — les messages vocaux sont transcrits sur le serveur d'Aiffel, sans service tiers ; une photo
+      de plante ou de maladie est identifiée avec Pl@ntNet.
+  - kind: action
+    text: >-
+      Ekylibre — le connecteur Ekylibre est retiré. Les fermes qui l'utilisaient se raccordent à Fourmy.

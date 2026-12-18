@@ -1,0 +1,21 @@
+---
+import Base from "../layouts/Base.astro";
+import { DEMO_URL } from "../lib/site";
+---
+
+<Base title="Démo en ligne" description="Essayer Aiffel en ligne, sans compte : posez vos questions à Duke sur la ferme fictive du GAEC JOULIN.">
+  <div class="wrap prose">
+    <h1>Démo en ligne</h1>
+    <p class="lead">
+      Duke répond sur la ferme fictive du GAEC JOULIN : parcellaire et interventions dans Fourmy, comptabilité dans Lyvre.
+      Sans compte, sans installation. Les données de la ferme sont remises à zéro chaque nuit.
+    </p>
+    <p class="actions"><a class="btn btn-primary" href={DEMO_URL} data-testid="demo-open">Ouvrir la démo</a></p>
+    <h2>Bon à savoir</h2>
+    <ul>
+      <li>Les questions et les réponses de la démo forment un fil public, sans votre nom : n'y mettez aucune donnée personnelle.</li>
+      <li>La même ferme se visite dans <a href="https://fourmy.org/demo/">la démo de Fourmy</a> et <a href="https://lyvre.org/demo/">celle de Lyvre</a>.</li>
+      <li>Pour utiliser Aiffel sur votre ferme, <a href="/installer/">installez-le</a> ou <a href="/contact/">écrivez-nous</a>.</li>
+    </ul>
+  </div>
+</Base>

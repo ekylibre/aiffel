@@ -1,0 +1,90 @@
+---
+import Base from "../layouts/Base.astro";
+import { audiences, current, highlights, integrations } from "../lib/data";
+import { FOURMY_URL, LYVRE_URL, PRICING_URL } from "../lib/site";
+---
+
+<Base title="Aiffel" description="Aiffel est un assistant libre pour la ferme : vous parlez à Duke sur Telegram, il lit Fourmy, Lyvre et Lexicon, cite ses sources et dépose des propositions que vous validez dans vos logiciels.">
+  <section class="hero wrap">
+    <div class="hero-grid">
+      <div>
+        <p class="eyebrow">Version {current.version} · logiciel libre</p>
+        <h1>Dites-le une fois. Aiffel le range au bon endroit.</h1>
+        <p class="lead">
+          Vous parlez à Duke, l'assistant d'Aiffel, sur Telegram, à l'écrit ou à la voix. Il répond à partir des logiciels de
+          la ferme, cite ses sources, et prépare ce qu'il faut enregistrer. Vous validez dans vos logiciels.
+        </p>
+        <div class="actions">
+          <a class="btn btn-primary" href="/demo/">Essayer la démo</a>
+          <a class="btn btn-secondary" href="/fonctionnalites/">Voir les fonctionnalités</a>
+        </div>
+      </div>
+      <figure class="chat" aria-label="Exemple de conversation avec Duke">
+        <p class="me"><span class="who">Vous, message vocal</span>Bouillie bordelaise sur la vigne du bas hier après-midi, 5 kilos hectare.</p>
+        <p class="duke"><span class="who">Duke 🦉</span>J’ai compris : pulvérisation sur Vigne du Bas, hier à 14 h, bouillie bordelaise à 5 kg/ha. Dose conforme selon Lexicon (maximum 7,5 kg/ha), délai avant récolte de 21 jours.</p>
+        <p class="duke"><span class="who">Duke 🦉</span>Proposition déposée dans Fourmy, en attente de la décision du responsable dans « À valider ».</p>
+        <figcaption class="chat-note">Exemple : ferme et chiffres fictifs.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section wrap">
+    <div class="highlights">
+      {highlights.map((h) => (
+        <div>
+          <h2 class="h3-like"><span aria-hidden="true">{h.emoji}</span> {h.title}</h2>
+          <p>{h.text}</p>
+        </div>
+      ))}
+    </div>
+  </section>
+
+  <section class="section wrap rule">
+    <div class="section-head">
+      <p class="eyebrow">Un passeur, pas un logiciel de plus</p>
+      <h2>Vos données restent dans vos logiciels</h2>
+      <p class="lead">
+        Aiffel ne garde pas de copie de la ferme. Il lit <a href={FOURMY_URL}>Fourmy</a> pour la gestion agricole,
+        {" "}<a href={LYVRE_URL}>Lyvre</a> pour la comptabilité et Lexicon pour les règles, au moment où vous posez la question.
+      </p>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Logiciel</th><th scope="col">Ce qu'Aiffel en fait</th><th scope="col">État</th></tr></thead>
+        <tbody>
+          {integrations.map((i) => (
+            <tr><td>{i.name}</td><td>{i.usage}</td><td class={i.state === "Branché" ? "state-on" : "state-soon"}>{i.state}</td></tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="section wrap rule">
+    <div class="section-head"><p class="eyebrow">Pour qui</p><h2>D'abord la ferme, et ceux qui l'accompagnent</h2></div>
+    <div class="cards">
+      {audiences.map((a) => (
+        <div class="card">
+          <h3><span aria-hidden="true">{a.emoji}</span> {a.title}</h3>
+          <ul>{a.points.map((p) => <li>{p}</li>)}</ul>
+        </div>
+      ))}
+    </div>
+  </section>
+
+  <section class="section wrap">
+    <div class="band">
+      <div>
+        <h2>Deux façons d'utiliser Aiffel</h2>
+        <p>
+          <strong>Libre</strong> : sur votre serveur, avec votre bot Telegram et votre propre clé d'IA, sans abonnement ni support.
+          {" "}<strong>Hébergé</strong> : le service d'Ekylibre, avec Fourmy et Lyvre, sauvegardes et assistance.
+        </p>
+      </div>
+      <div class="actions">
+        <a class="btn btn-primary" href="/installer/">Installer Aiffel</a>
+        <a class="btn btn-secondary" href={PRICING_URL}>Tarifs du service hébergé</a>
+      </div>
+    </div>
+  </section>
+</Base>
