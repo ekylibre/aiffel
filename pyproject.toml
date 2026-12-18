@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Orchestrateur conversationnel qui fédère les logiciels d'une exploitation agricole"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
-license = "AGPL-3.0-or-later"
+license = "AGPL-3.0-only"
 dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",

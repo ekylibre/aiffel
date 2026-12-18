@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     env: Literal["dev", "test", "production"] = "dev"
     log_level: str = "INFO"
     public_base_url: str = "http://localhost:8000"
+    # Code source proposé aux utilisateurs (AGPL, article 13) : une version modifiée hébergée
+    # indique son propre dépôt ; ``commit`` (AIFFEL_COMMIT) vise le commit déployé.
+    source_url: str = ""
+    commit: str = ""
     pairing_code_ttl_minutes: int = 15
     # Lyvre (comptabilité, T4) : adresse proposée et domaines acceptés pour l'installation.
     lyvre_default_url: str = "https://app.lyvre.org"

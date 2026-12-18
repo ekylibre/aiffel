@@ -62,6 +62,7 @@ Toutes dans `.env`, aucune ne doit être laissée vide **sauf** si marquée opti
 | Variable | Rôle | Comment la générer |
 |---|---|---|
 | `AIFFEL_PUBLIC_BASE_URL` | URL HTTPS où Telegram joint le webhook | votre reverse-proxy |
+| `AIFFEL_SOURCE_URL` | code source proposé par `/source` et en pied des pages (AGPL, article 13) ; `AIFFEL_COMMIT` vise le commit déployé | **votre dépôt si vous avez modifié Aiffel** (défaut : `https://github.com/ekylibre/aiffel`) |
 | `POSTGRES_PASSWORD` | Propriétaire Postgres (migrations) | `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
 | `AIFFEL_APP_PASSWORD` | Rôle applicatif (soumis à la RLS) | idem |
 | `AIFFEL_MASTER_KEY` | Clé maître du coffre (voir note ci-dessous) | commande ci-dessous |

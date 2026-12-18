@@ -1,0 +1,18 @@
+# Licence et titulaire du code d'Aiffel, au format REUSE (https://reuse.software).
+# Seul le code écrit pour Aiffel est annoté ici ; les fichiers venus de tiers (données publiques,
+# icônes, polices) gardent leur propre licence, indiquée dans leur dossier ou leur en-tête.
+version = 1
+
+[[annotations]]
+path = [
+  "aiffel/**/*.py",
+  "aiffel/**/*.html",
+  "tests/**/*.py",
+  "scripts/**/*.py",
+  "extensions/*/src/**/*.py",
+  "extensions/*/tests/**/*.py",
+  "runtime/**/*.md",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Ekylibre SAS"
+SPDX-License-Identifier = "AGPL-3.0-only"

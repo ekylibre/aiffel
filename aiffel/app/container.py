@@ -48,6 +48,7 @@ from aiffel.orchestrator.runtime import AgentRuntime
 from aiffel.pairing import PairingResult, PairingService
 from aiffel.providers.openrouter import OpenRouterProvider
 from aiffel.settings import Settings, get_settings
+from aiffel.source import source_url
 from aiffel.tools.catalog import phase1_tools
 from aiffel.tools.registry import ToolGateway
 from aiffel.vault import Keyring, SecretValue
@@ -105,6 +106,7 @@ class Services:
             if self.fourmy is not None
             else None,
             bot_username=self.telegram.username,
+            source_url=source_url(self.settings.source_url, self.settings.commit),
         )
 
     def dispatcher(self) -> Dispatcher:
