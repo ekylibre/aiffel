@@ -23,4 +23,7 @@ Aiffel s'utilise de deux façons :
 - Plan d'implémentation du pivot : [claudedocs/workflow_pivot_fourmy_billing.md](claudedocs/workflow_pivot_fourmy_billing.md)
 - Développement : [CLAUDE.md](CLAUDE.md)
 
-Licence : AGPL-3.0-or-later.
+Licence : AGPL-3.0-only. Une version modifiée proposée en ligne doit offrir son code source à ses utilisateurs
+(commande `/source`, adresse réglée par `AIFFEL_SOURCE_URL`).
+
+Contribuer : chaque contributeur extérieur accepte une fois l'[accord de contribution](CLA.md) d'Ekylibre SAS, demandé par un robot sur sa première pull request. Il permet à Ekylibre SAS de défendre la licence pour tout le code de Aiffel.

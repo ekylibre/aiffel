@@ -18,6 +18,7 @@ from aiffel.memory import FarmMemoryError, MemoryService
 from aiffel.orchestrator.agent import FOURMY_RECONNECT, FOURMY_RECONNECT_WORKER
 from aiffel.pairing import PURPOSE_LLM_KEY, PairingError, PairingResult, PairingService
 from aiffel.providers.catalog import CHOICES, PROVIDERS, ProviderName
+from aiffel.source import DEFAULT_SOURCE_URL, source_text
 from aiffel.voice import VoiceService
 
 HELP_LINES = (
@@ -28,6 +29,7 @@ HELP_LINES = (
     "• /inviter : inviter un salarié de la ferme (exploitant)",
     "• /lyvre : raccorder la comptabilité Lyvre de la ferme (exploitant)",
     "• /start : relier ou reconnecter votre ferme",
+    "• /source : le code source d'Aiffel (logiciel libre)",
     "• /aide : ce message",
 )
 HELP_END = (
@@ -88,6 +90,14 @@ class Handlers:
     fourmy: FourmyMenu | None = None
     # Nom du bot Telegram, pour les liens d'invitation (``getMe``).
     bot_username: BotUsername | None = None
+    # Code source de la version qui tourne (AGPL, article 13), donné par /source.
+    source_url: str = DEFAULT_SOURCE_URL
+
+    def _source(self, message: InboundMessage) -> list[OutboundMessage] | None:
+        """``/source`` : ouverte à tous, même sans ferme reliée (AGPL, article 13)."""
+        if message.kind is InboundKind.COMMAND and message.command in ("source", "licence"):
+            return [OutboundMessage(text=source_text(self.source_url))]
+        return None
 
     def _command(self, name: str | None) -> CommandHandler | None:
         return next((e.commands[name] for e in self.extensions if name in e.commands), None)
@@ -112,6 +122,8 @@ class Handlers:
     async def unpaired(self, caller: Caller, message: InboundMessage) -> list[OutboundMessage]:
         if (joined := await self._accept_invite(caller, message)) is not None:
             return joined
+        if (source := self._source(message)) is not None:
+            return source
         for extension in self.extensions:
             if extension.on_unpaired is not None:
                 replies = await extension.on_unpaired(caller, message)
@@ -142,6 +154,8 @@ class Handlers:
                     if status is not None and status.status == "needs_reconnect":
                         return await self.fourmy.command(caller, farm)
                 return [OutboundMessage(text=f"Vous êtes connecté à la ferme {farm.name}. /aide")]
+            if (source := self._source(message)) is not None:
+                return source
             if message.command in ("aide", "help"):
                 extra = [line for e in self.extensions for line in e.help_lines]
                 return [OutboundMessage(text=help_text(extra))]
