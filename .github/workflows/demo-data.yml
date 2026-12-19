@@ -1,0 +1,31 @@
+# Démos, lot D2 (M-2) : la dernière version publiée de ekylibre/demo-data se charge-t-elle dans Aiffel ?
+# Le chargeur d'Aiffel ne dépend pas de la date du jour (Fourmy et Lyvre, eux, sont chargés à quatre dates dans
+# leur propre CI). Postgres jetable par testcontainers, comme les autres tests.
+name: demo-data
+
+on:
+  pull_request:
+    paths: ["extensions/aiffel-demo/**", ".github/workflows/demo-data.yml"]
+  schedule:
+    - cron: "30 3 * * *"   # chaque nuit, après la reconstruction des démos (00:30 UTC)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - name: Chargement de la dernière version publiée
+        env:
+          AIFFEL_DEMO_DATA_LATEST: "1"
+        run: >-
+          uv run --with-editable ./extensions/aiffel-demo pytest -q
+          extensions/aiffel-demo/tests/test_load.py extensions/aiffel-demo/tests/test_bundle.py

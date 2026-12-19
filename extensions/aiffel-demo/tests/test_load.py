@@ -1,10 +1,13 @@
 """Chargement de la démo dans Aiffel : création, remise à zéro idempotente, raccordement Fourmy."""
 
+import os
 import uuid
 from pathlib import Path
 from typing import Any
 
-from aiffel_demo.bundle import read_bundle
+import httpx
+import pytest
+from aiffel_demo.bundle import fetch_bundle, read_bundle
 from aiffel_demo.journal import DemoState
 from aiffel_demo.load import LOADER_NAME, DemoFourmy, load_demo
 from bundles import FARM_ID, write_bundle
@@ -109,3 +112,23 @@ async def test_load_reports_a_refused_key_without_failing(
     other = _fourmy(app_sessions, keyring, FakeFourmy(farm_name="Autre ferme"), FOURMY_KEY)
     result = await load_demo(app_sessions, keyring, DemoState(app_sessions), bundle, fourmy=other)
     assert result.checks["fourmy"] == "raccordé, mais la clé ouvre la ferme « Autre ferme »"
+
+
+@pytest.mark.skipif(
+    os.environ.get("AIFFEL_DEMO_DATA_LATEST") != "1",
+    reason="CI « demo-data » seulement : télécharge la dernière version publiée de demo-data",
+)
+async def test_latest_demo_data_release_loads(
+    app_sessions: Sessions, keyring: Keyring, tmp_path: Path
+) -> None:
+    """Démos, lot D2 (M-2) : la dernière version publiée de ekylibre/demo-data se charge dans Aiffel
+    (sans Fourmy ni Lyvre : leur chargement est vérifié dans leur propre CI). Le chargeur d'Aiffel
+    ne dépend pas de la date du jour : un seul chargement suffit."""
+    async with httpx.AsyncClient() as http:
+        bundle = await fetch_bundle(http, "ekylibre/demo-data", "latest", tmp_path / "cache")
+    state = DemoState(app_sessions)
+    result = await load_demo(app_sessions, keyring, state, bundle)
+    assert result.farm_name == bundle.farm["farm"]["name"]
+    assert await state.dataset_version() == bundle.version
+    people = [m for m in bundle.farm.get("memory", []) if str(m.get("ref", "")).startswith("PERS-")]
+    assert people, "aucune personne dans la mémoire de la ferme"
