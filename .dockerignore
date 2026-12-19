@@ -18,3 +18,5 @@ extensions/*/tests
 tests
 claudedocs
 docs
+# Dépendances du site (site/, image docker/site.Dockerfile avec sa propre liste)
+site/node_modules

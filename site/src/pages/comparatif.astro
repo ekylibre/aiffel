@@ -1,0 +1,29 @@
+---
+import Base from "../layouts/Base.astro";
+import { comparatif } from "../lib/data";
+import { PRICING_URL } from "../lib/site";
+---
+
+<Base title="Comparatif" description="Aiffel et les autres assistants agricoles : où vont les données, validation, sources, code ouvert, installation chez soi.">
+  <div class="wrap">
+    <h1>Aiffel et les autres assistants agricoles</h1>
+    <p class="lead">
+      Aiffel parle à l'agriculteur et écrit dans les logiciels qu'il a déjà. Les autres assistants agricoles gardent souvent
+      les données dans leur propre base : un outil de plus à tenir à jour.
+    </p>
+    <div class="table-wrap">
+      <table>
+        <caption class="sr-only">Comparatif, relevé de {comparatif.releve}</caption>
+        <thead>
+          <tr><th scope="col">Critère</th>{comparatif.columns.map((c) => <th scope="col">{c}</th>)}</tr>
+        </thead>
+        <tbody>
+          {comparatif.rows.map((r) => (
+            <tr><th scope="row">{r.criterion}</th>{r.values.map((v, i) => <td class={i === 0 ? "state-on" : undefined}>{v}</td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <p class="muted">Relevé de {comparatif.releve}, sur les assistants agricoles présentés publiquement. Les tarifs du service hébergé sont publiés <a href={PRICING_URL}>par Ekylibre</a>.</p>
+  </div>
+</Base>

@@ -1,0 +1,17 @@
+---
+import Base from "../../layouts/Base.astro";
+import Release from "../../components/Release.astro";
+import { current, versions } from "../../lib/data";
+---
+
+<Base title="Nouveautés" description="Les nouveautés, améliorations et corrections d'Aiffel, version par version, avec les actions requises à la mise à jour.">
+  <div class="wrap">
+    <h1>Nouveautés</h1>
+    <p class="lead">
+      Version actuelle : <strong>{current.version}</strong>. Les actions à faire en mettant à jour une installation libre sont
+      en tête de chaque version.
+    </p>
+    <p><a href="/nouveautes/rss.xml">S'abonner au flux RSS</a></p>
+    <div class="release-list">{versions.map((v) => <Release release={v} collapsible />)}</div>
+  </div>
+</Base>

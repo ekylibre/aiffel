@@ -1,0 +1,29 @@
+# Comparatif public d'Aiffel (page /comparatif/ du site). Relevé d'octobre 2026, à revoir à chaque version majeure.
+# Pas de ligne « Prix » : les tarifs sont publiés par Ekylibre (décision du 18/12/2026).
+releve: octobre 2026
+columns: [Aiffel, Autres assistants agricoles]
+rows:
+  - criterion: Où vont les données
+    values:
+      - "Dans vos logiciels, sans copie"
+      - "Dans la base de l'assistant"
+  - criterion: Validation avant enregistrement
+    values:
+      - "Toutes les écritures, dans le logiciel concerné"
+      - "Aucune, ou seulement pour les traitements"
+  - criterion: Sources
+    values:
+      - "Chaque chiffre cité"
+      - "Rarement, souvent en option payante"
+  - criterion: Code
+    values:
+      - "Ouvert (AGPL)"
+      - "Fermé"
+  - criterion: Installation chez soi
+    values:
+      - "Possible, avec Docker"
+      - "Non"
+  - criterion: Voix
+    values:
+      - "Transcrite sur le serveur d'Aiffel"
+      - "Souvent par un service tiers"

@@ -21,6 +21,7 @@ Aiffel s'utilise de deux façons :
 - Architecture du pivot : [docs/architecture/pivot_fourmy_billing.md](docs/architecture/pivot_fourmy_billing.md)
 - Plan d'implémentation phase 1 : [claudedocs/workflow_phase1_prototype.md](claudedocs/workflow_phase1_prototype.md)
 - Plan d'implémentation du pivot : [claudedocs/workflow_pivot_fourmy_billing.md](claudedocs/workflow_pivot_fourmy_billing.md)
+- Site public aiffel.org (`site/`, nouveautés dans `data/changelog.yml`) : [docs/ops/site.md](docs/ops/site.md)
 - Développement : [CLAUDE.md](CLAUDE.md)
 
 Licence : AGPL-3.0-or-later.

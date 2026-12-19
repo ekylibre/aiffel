@@ -1,0 +1,79 @@
+---
+// Mise en page commune, reprise de lyvre.org : en-tête (menu, Essayer la démo), pied de page (version publiée,
+// tarifs, informations), métadonnées SEO et Open Graph. Polices hébergées sur le site (public/fonts/).
+import "../styles/tokens.css";
+import "../styles/site.css";
+import Wordmark from "../components/Wordmark.astro";
+import { current } from "../lib/data";
+import { CONTACT_EMAIL, NAV, PRICING_URL, REPO_URL } from "../lib/site";
+
+interface Props {
+  title: string;
+  description: string;
+}
+const { title, description } = Astro.props;
+const fullTitle = title === "Aiffel" ? "Aiffel, l'assistant libre qui range les données de la ferme" : `${title} · Aiffel`;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+const path = Astro.url.pathname;
+// Polices du premier affichage, préchargées : sans elles, le changement de police décale la page.
+const fonts = ["/fonts/atkinson-400.woff2", "/fonts/atkinson-700.woff2", "/fonts/big-shoulders-display.woff2"];
+---
+
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    {fonts.map((href) => <link rel="preload" href={href} as="font" type="font/woff2" crossorigin />)}
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="alternate" type="application/rss+xml" title="Nouveautés d'Aiffel" href="/nouveautes/rss.xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Aiffel" />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:locale" content="fr_FR" />
+    <meta name="theme-color" content="#16211C" />
+  </head>
+  <body>
+    <a class="skip" href="#contenu">Aller au contenu</a>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="logo" href="/" aria-label="Aiffel, accueil"><Wordmark /></a>
+        <nav class="site-nav" aria-label="Navigation principale">
+          {NAV.map((n) => <a href={n.href} aria-current={path.startsWith(n.href) ? "page" : undefined}>{n.label}</a>)}
+        </nav>
+        <a class="btn btn-primary header-cta" href="/demo/" data-testid="demo">Essayer la démo</a>
+      </div>
+    </header>
+    <main id="contenu">
+      <slot />
+    </main>
+    <footer class="site-footer">
+      <div class="wrap">
+        <div>
+          <Wordmark onDark />
+          <p>L'assistant libre qui range les données de la ferme. Logiciel libre sous licence GNU AGPL v3, édité par <a href="https://ekylibre.com/">Ekylibre SAS</a>.</p>
+          <p class="version" data-testid="version">
+            <a href={`/nouveautes/${current.version}/`}>Version {current.version}</a>
+          </p>
+        </div>
+        <ul aria-label="Aiffel">
+          {NAV.map((n) => <li><a href={n.href}>{n.label}</a></li>)}
+          <li><a href="/demo/">Démo en ligne</a></li>
+          <li><a href={PRICING_URL} data-testid="pricing">Tarifs du service hébergé</a></li>
+          <li><a href="/nouveautes/rss.xml">Flux RSS des nouveautés</a></li>
+        </ul>
+        <ul aria-label="Informations">
+          <li><a href={REPO_URL}>Code source (GitHub)</a></li>
+          <li><a href="/mentions-legales/">Mentions légales</a></li>
+          <li><a href="/donnees-personnelles/">Données personnelles</a></li>
+          <li><a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></li>
+        </ul>
+      </div>
+    </footer>
+  </body>
+</html>

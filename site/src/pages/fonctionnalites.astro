@@ -1,0 +1,35 @@
+---
+import Base from "../layouts/Base.astro";
+import { domains, featuresOf } from "../lib/data";
+---
+
+<Base title="Fonctionnalités" description="Ce que fait Aiffel : conversation sur Telegram, lecture de Fourmy et de Lyvre, propositions à valider, Lexicon, Pl@ntNet, coffre chiffré.">
+  <div class="wrap">
+    <h1>Fonctionnalités</h1>
+    <p class="lead">
+      Duke, l'assistant d'Aiffel, lit les logiciels de la ferme et y dépose des propositions. Il n'écrit jamais en définitif :
+      la validation se fait dans le logiciel concerné.
+    </p>
+    {domains.map((d) => (
+      <section class="domain" id={d.id}>
+        <h2><span aria-hidden="true">{d.emoji}</span> {d.title}</h2>
+        {d.intro && <p class="lead">{d.intro}</p>}
+        <div class="feature-grid">
+          {featuresOf(d.id).map((f) => (
+            <article class="feature" id={f.id}>
+              <h3>{f.title}</h3>
+              <p>{f.text}</p>
+              <p class="meta">
+                {f.status === "soon" ? (
+                  <span class="tag tag-soon">À venir</span>
+                ) : (
+                  f.since && <a class="feature-since" href={`/nouveautes/${f.since}/`}>Depuis la version {f.since}</a>
+                )}
+              </p>
+            </article>
+          ))}
+        </div>
+      </section>
+    ))}
+  </div>
+</Base>

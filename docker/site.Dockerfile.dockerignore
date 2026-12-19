@@ -1,0 +1,13 @@
+# Image du site aiffel.org (docker/site.Dockerfile) : liste blanche, rien d'autre n'entre dans le contexte.
+*
+!data/changelog.yml
+!data/features.yml
+!data/comparatif.yml
+!docker/site.nginx.conf
+!site
+site/node_modules
+site/dist
+site/.astro
+site/src/data
+site/test-results
+site/playwright-report

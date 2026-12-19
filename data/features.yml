@@ -1,0 +1,157 @@
+# Présentation publique d'Aiffel : source des pages Accueil et Fonctionnalités du site aiffel.org.
+# Textes publics : aucune donnée réelle. status : available | soon ; since : version d'arrivée (changelog.yml).
+
+highlights:
+  - emoji: 🗣️
+    title: Vous le dites
+    text: Un message écrit ou vocal sur Telegram, avec vos mots et les noms de vos parcelles.
+  - emoji: 🔎
+    title: Il cite ses sources
+    text: Chaque chiffre vient d'un logiciel de la ferme ou de Lexicon, et Duke dit lequel. Il dit aussi quand il ne sait pas.
+  - emoji: ✅
+    title: Vous validez dans vos logiciels
+    text: Duke dépose des propositions et des brouillons. Rien n'est définitif tant qu'une personne ne l'a pas validé dans Fourmy ou Lyvre.
+  - emoji: 🔐
+    title: Libre et sobre
+    text: Code ouvert (AGPL), accès gardés dans un coffre chiffré, voix transcrite sur le serveur, aucun traceur.
+
+audiences:
+  - id: agriculteur
+    emoji: 🌾
+    title: Agriculteur
+    points:
+      - "Plus de ressaisie le soir : le travail se décrit au moment où il se fait."
+      - Les réponses sur la ferme viennent de Fourmy et de Lyvre, pas de la mémoire d'une IA.
+  - id: equipe
+    emoji: 👥
+    title: Salariés de la ferme
+    points:
+      - Invités par l'exploitant, ils décrivent leurs travaux à Duke.
+      - Leurs propositions portent leur nom ; l'exploitant décide dans Fourmy.
+  - id: structure
+    emoji: 🏘️
+    title: CUMA, coopérative, groupement
+    points:
+      - Une installation libre sur votre serveur, pour vos adhérents.
+      - Le même code que le service hébergé, sans abonnement.
+
+domains:
+  - id: conversation
+    emoji: 💬
+    title: Conversation
+    intro: Duke répond sur Telegram, là où vous êtes, à l'écrit comme à la voix.
+  - id: fourmy
+    emoji: 🐜
+    title: Gestion agricole avec Fourmy
+    intro: Duke lit la ferme dans Fourmy et y dépose des propositions d'intervention.
+  - id: lyvre
+    emoji: 📒
+    title: Comptabilité avec Lyvre
+    intro: L'exploitant interroge sa comptabilité et prépare ses achats sans ressaisie.
+  - id: reference
+    emoji: 📚
+    title: Référentiel et identification
+    intro: Les règles et les données publiques, pour vérifier avant d'agir.
+  - id: confiance
+    emoji: 🛡️
+    title: Confiance et sécurité
+    intro: Des garanties tenues par le code, pas par une promesse.
+
+features:
+  - id: telegram
+    domain: conversation
+    title: Sur Telegram
+    text: Un bot Telegram par installation. La ferme s'y raccorde en quelques messages, et chaque personne y retrouve sa ferme.
+    since: 2026.12.0
+  - id: voix
+    domain: conversation
+    title: Messages vocaux
+    text: Duke transcrit le message sur le serveur d'Aiffel, sans service tiers, et redit ce qu'il a compris.
+    since: 2026.12.0
+  - id: memoire
+    domain: conversation
+    title: Les mots de la ferme
+    text: "« La grande pièce », « le bas de la vigne » : Duke apprend les noms que vous donnez aux parcelles, après votre confirmation."
+    since: 2026.12.0
+  - id: web-mobile
+    domain: conversation
+    title: Web et mobile
+    text: Une conversation sur le web et dans une application mobile, en plus de Telegram.
+    status: soon
+  - id: fourmy-lecture
+    domain: fourmy
+    title: Lire la ferme
+    text: Parcelles, assolement, interventions faites et prévues, stocks, matériels, registre phytosanitaire, chai.
+    since: 2026.12.0
+  - id: fourmy-propositions
+    domain: fourmy
+    title: Proposer une intervention
+    text: Duke dépose la proposition dans Fourmy, avec le nom de son auteur. Le responsable l'accepte, la corrige ou la refuse dans « À valider ».
+    since: 2026.12.0
+  - id: fourmy-suivi
+    domain: fourmy
+    title: Suivre les décisions
+    text: Duke prévient l'auteur quand sa proposition est acceptée ou refusée, et peut dire où en sont les propositions de la ferme.
+    since: 2026.12.0
+  - id: lyvre-lecture
+    domain: lyvre
+    title: Interroger la comptabilité
+    text: Soldes, factures, échéances, comptes de la ferme dans Lyvre. Réservé à l'exploitant.
+    since: 2026.12.0
+  - id: lyvre-brouillons
+    domain: lyvre
+    title: Photo de facture
+    text: "Envoyez la photo d'une facture d'achat : Duke prépare un brouillon dans Lyvre, avec la pièce jointe, à vérifier avant de l'enregistrer."
+    since: 2026.12.0
+  - id: lexicon
+    domain: reference
+    title: Lexicon
+    text: Produits et homologations (AMM), doses, délais avant récolte, zones non traitées, données publiques de référence.
+    since: 2026.12.0
+  - id: plantnet
+    domain: reference
+    title: Photo de plante
+    text: Une photo suffit pour identifier une adventice ou une maladie avec Pl@ntNet, si l'installation a une clé Pl@ntNet.
+    since: 2026.12.0
+  - id: validation
+    domain: confiance
+    title: Validation dans le logiciel
+    text: Aiffel n'écrit jamais en définitif. Il ne dépose que des propositions ou des brouillons, vers une liste fermée de points d'entrée.
+    since: 2026.12.0
+  - id: coffre
+    domain: confiance
+    title: Coffre chiffré
+    text: Les clés d'accès aux logiciels et la clé d'IA sont chiffrées. Le modèle d'IA n'en voit jamais aucune.
+    since: 2026.12.0
+  - id: roles
+    domain: confiance
+    title: Rôles et isolation
+    text: L'exploitant invite son équipe ; chaque rôle a ses outils, et les données d'une ferme restent invisibles des autres.
+    since: 2026.12.0
+  - id: journal
+    domain: confiance
+    title: Journal
+    text: Chaque appel d'outil est journalisé, avec sa source, pour pouvoir retracer une réponse.
+    since: 2026.12.0
+  - id: modele
+    domain: confiance
+    title: Votre modèle d'IA
+    text: Chaque ferme choisit son modèle et peut utiliser sa propre clé d'IA.
+    since: 2026.12.0
+
+integrations:
+  - name: Fourmy
+    usage: Gestion agricole — lecture et propositions d'intervention
+    state: Branché
+  - name: Lyvre
+    usage: Comptabilité — lecture, brouillons d'achat et pièces jointes
+    state: Branché
+  - name: Lexicon
+    usage: Référentiel public — produits, doses, délais, zones non traitées
+    state: Branché
+  - name: Pl@ntNet
+    usage: Identification des plantes et des maladies sur photo
+    state: Branché
+  - name: Tableurs et fichiers
+    usage: Suivis faits maison (Excel, CSV)
+    state: Prévu

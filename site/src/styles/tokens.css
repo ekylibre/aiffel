@@ -1,0 +1,58 @@
+/* Charte d'Aiffel (couleurs de l'ancien site aiffel.org), sous les noms de variables du site lyvre.org,
+   dont site.css reprend la mise en page. Thème clair et thème sombre. */
+@font-face { font-family: "Atkinson Hyperlegible"; font-style: normal; font-weight: 400; font-display: swap; src: url(/fonts/atkinson-400.woff2) format("woff2"); }
+@font-face { font-family: "Atkinson Hyperlegible"; font-style: italic; font-weight: 400; font-display: swap; src: url(/fonts/atkinson-400-italic.woff2) format("woff2"); }
+@font-face { font-family: "Atkinson Hyperlegible"; font-style: normal; font-weight: 700; font-display: swap; src: url(/fonts/atkinson-700.woff2) format("woff2"); }
+@font-face { font-family: "Big Shoulders Display"; font-style: normal; font-weight: 600 900; font-display: swap; src: url(/fonts/big-shoulders-display.woff2) format("woff2"); }
+
+:root {
+  color-scheme: light dark;
+  --lv-paper: #F1F3EE;
+  --lv-surface: #FBFCF8;
+  --lv-surface-sunken: #E7EBE4;
+  --lv-ink: #16211C;
+  --lv-ink-muted: #4C5A52;
+  --lv-lichen: #2C7446;
+  --lv-lichen-strong: #1F5733;
+  --lv-on-lichen: #FFFFFF;
+  --lv-sauge: #DCEAD2;
+  --lv-line: #D3D9D0;
+  --lv-line-strong: #8F9B93;
+  --lv-night: #16211C;
+  --lv-on-night: #E5EAE3;
+  --lv-paille: #6CBF5A;
+  --lv-paille-tint: #F4ECD2;
+  --lv-paille-ink: #6B4E0A;
+  --lv-ardoise: #245F86;
+  --lv-ardoise-tint: #E2ECF2;
+  --lv-brique-tint: #F6DEDA;
+  --lv-brique-ink: #8A2A1C;
+  --lv-focus: #245F86;
+  --lv-shadow-float: 0 12px 32px rgba(22, 33, 28, 0.12);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --lv-paper: #0F1512;
+    --lv-surface: #161E1A;
+    --lv-surface-sunken: #1C2621;
+    --lv-ink: #E5EAE3;
+    --lv-ink-muted: #A3B0A8;
+    --lv-lichen: #6CC08A;
+    --lv-lichen-strong: #8AD3A2;
+    --lv-on-lichen: #0F1512;
+    --lv-sauge: #21331E;
+    --lv-line: #29342E;
+    --lv-line-strong: #4A5850;
+    --lv-night: #0A0F0C;
+    --lv-on-night: #E5EAE3;
+    --lv-paille: #6CBF5A;
+    --lv-paille-tint: #3A3218;
+    --lv-paille-ink: #F0D58A;
+    --lv-ardoise: #8BBEE0;
+    --lv-ardoise-tint: #182A36;
+    --lv-brique-tint: #3A1E1A;
+    --lv-brique-ink: #F2B8AE;
+    --lv-focus: #8BBEE0;
+    --lv-shadow-float: 0 12px 32px rgba(0, 0, 0, 0.4);
+  }
+}

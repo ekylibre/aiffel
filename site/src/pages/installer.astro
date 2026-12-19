@@ -1,0 +1,67 @@
+---
+import Base from "../layouts/Base.astro";
+import { DOC_URL, PRICING_URL, REPO_URL } from "../lib/site";
+---
+
+<Base title="Installer" description="Installer Aiffel sur votre serveur avec Docker : bot Telegram, clé d'IA, raccordement de la ferme à Fourmy et à Lyvre.">
+  <div class="wrap prose">
+    <h1>Installer Aiffel</h1>
+    <p class="lead">
+      L'installation libre fait tourner Duke sur votre serveur, avec votre bot Telegram et votre propre clé d'IA. Elle est
+      gratuite et sans support. Pour un service tenu à jour, sauvegardé et accompagné, voyez <a href={PRICING_URL}>l'offre
+      hébergée d'Ekylibre</a>.
+    </p>
+
+    <h2>Ce qu'il vous faut</h2>
+    <ul>
+      <li>Un serveur Linux avec au moins 2 Go de mémoire, Docker et Docker Compose.</li>
+      <li>Une adresse HTTPS publique, que Telegram peut joindre, derrière un proxy (Caddy, Traefik, nginx).</li>
+      <li>Un bot Telegram, créé avec <a href="https://t.me/BotFather">@BotFather</a>.</li>
+      <li>Une clé d'IA Anthropic (recommandé) ou OpenRouter ; une clé Pl@ntNet si vous voulez l'analyse des photos.</li>
+      <li>La ferme dans <a href="https://fourmy.org">Fourmy</a>, hébergé ou installé chez vous ; <a href="https://lyvre.org">Lyvre</a> pour la comptabilité, si vous le souhaitez.</li>
+    </ul>
+
+    <h2>Démarrage</h2>
+    <ol class="steps">
+      <li>
+        <p>Récupérez le code et créez le fichier de configuration :</p>
+        <pre tabindex="0"><code>git clone {REPO_URL}.git
+cd aiffel
+cp .env.libre.example .env</code></pre>
+      </li>
+      <li>
+        <p>
+          Renseignez <code>.env</code> : adresse publique, mots de passe de la base, clé maître du coffre, bot Telegram et clé
+          d'IA. Gardez la clé maître hors ligne : la perdre rend illisibles les accès des fermes.
+        </p>
+      </li>
+      <li>
+        <p>Lancez Aiffel et vérifiez qu'il répond :</p>
+        <pre tabindex="0"><code>docker compose -f docker/compose.libre.yml --env-file .env up -d
+curl http://127.0.0.1:8000/healthz</code></pre>
+      </li>
+      <li>
+        <p>Enregistrez le webhook Telegram :</p>
+        <pre tabindex="0"><code>docker compose -f docker/compose.libre.yml exec app python -m aiffel.channels.telegram.webhook set</code></pre>
+      </li>
+    </ol>
+
+    <h2>Raccorder la ferme</h2>
+    <ol>
+      <li>Dans Fourmy, l'exploitant crée une clé d'accès (Ma ferme, Accès externes), avec le parcellaire en lecture et les interventions en écriture pour les propositions.</li>
+      <li>Il envoie <code>/start</code> au bot, ouvre le lien reçu et colle l'adresse de Fourmy et la clé. Il devient l'exploitant de la ferme dans Aiffel.</li>
+      <li>Il invite ses salariés avec <code>/inviter</code>, et raccorde Lyvre avec <code>/lyvre</code> s'il le souhaite.</li>
+    </ol>
+
+    <h2>Sauvegardes et mises à jour</h2>
+    <p>
+      Rien n'est automatique : sauvegardez la base Postgres et la clé maître. L'image suit la branche principale du dépôt ;
+      sauvegardez avant chaque mise à jour et lisez les <a href="/nouveautes/">nouveautés</a>, dont les actions requises sont en
+      tête de chaque version.
+    </p>
+    <p>Le détail : <a href={`${DOC_URL}/ops/install-libre.md`}>guide de l'installation libre</a>.</p>
+
+    <h2>Besoin d'aide ?</h2>
+    <p>Les questions techniques ont leur place sur <a href={`${REPO_URL}/issues`}>GitHub</a>. Pour être accompagné, <a href="/contact/">écrivez-nous</a>.</p>
+  </div>
+</Base>

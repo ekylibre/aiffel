@@ -1,0 +1,40 @@
+# Site public aiffel.org sur Eyona : stack Swarm pour Dokploy (projet demo-aiffel, compose « aiffel-site »,
+# mode « Stack »). Conception : « Sites Aiffel, Fourmy et Lyvre — migration vers Eyona », §4.
+#
+# - Image construite par l'application Dokploy « aiffel-site-image » (docker/site.Dockerfile) et poussée
+#   sur registry.ekylibre.farm.
+# - Le formulaire passe par « site-contact », le service commun d'Eyona (projet infra), joint sur
+#   dokploy-network (ekylibre-supervision/site-contact, qui reconnaît le site à l'en-tête X-Contact-Site).
+# - Domaines aiffel.org et www.aiffel.org déclarés dans Dokploy → service site, port 80 ; le nginx du site
+#   redirige www vers le domaine nu.
+
+services:
+  site:
+    image: ${AIFFEL_SITE_IMAGE:?requise}
+    environment:
+      CONTACT_UPSTREAM: http://site-contact:5000
+    networks: [dokploy-network]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      replicas: 1
+      placement:
+        constraints: [node.role == worker]
+      update_config:
+        order: start-first
+        failure_action: rollback
+      resources:
+        limits:
+          memory: 64M
+
+networks:
+  dokploy-network:
+    external: true

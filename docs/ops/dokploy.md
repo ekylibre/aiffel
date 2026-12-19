@@ -131,8 +131,9 @@ redéploiements. Pour une sauvegarde, voir §5.
 
 ## 6. Site vitrine (aiffel.org)
 
-Le site commercial d'EKYLIBRE SAS n'est plus dans ce dépôt : il est déployé par une application
-Dokploy distincte (`aiffel` / `production` / `site`), depuis un dépôt privé.
+Le site public est dans ce dépôt (`site/`) et tourne sur Eyona, dans le projet Dokploy `demo-aiffel`,
+à côté de la démo : voir [site.md](site.md). L'ancien site statique, servi depuis le dépôt
+ekylibre-billing, est retiré après la bascule.
 
 ## 7. Dépannage rapide
 
