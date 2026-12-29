@@ -39,6 +39,8 @@ le groupe Contact avec les étiquettes `aiffel` et `site`. Réponse : redirectio
 ou retour au formulaire avec `?erreur=champs|trop|service`. Si le service ne répond pas, nginx
 renvoie vers `/contact/?erreur=service`.
 
+**Preuve anti-robot** : à l'envoi, la page demande un défi à `/api/contact/defi` et joint la solution (`src/lib/preuve.ts`, ALTCHA). Le formulaire demande donc JavaScript. `site-contact` l'exige pour les sites listés dans sa variable `CONTACT_ALTCHA_SITES`.
+
 ## 4. Sur Eyona (Dokploy)
 
 Projet `demo-aiffel`, à côté de la démo :

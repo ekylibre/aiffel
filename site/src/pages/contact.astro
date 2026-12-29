@@ -1,9 +1,9 @@
 ---
 import Base from "../layouts/Base.astro";
 import { CONTACT_EMAIL } from "../lib/site";
-// Envoi classique (sans JavaScript) vers /api/contact, relayé par le nginx du site au service commun site-contact :
-// redirection vers /contact/merci/, ou retour ici avec ?erreur=<code>. Le script ne fait qu'horodater
-// l'ouverture du formulaire (délai anti-robots) et afficher l'erreur.
+// Envoi classique, après calcul d'une preuve anti-robot (../lib/preuve.ts : JavaScript nécessaire), vers /api/contact, relayé par le nginx du site au service commun site-contact :
+// redirection vers /contact/merci/, ou retour ici avec ?erreur=<code>. Le script horodate aussi
+// l'ouverture du formulaire (délai anti-robots) et affiche l'erreur.
 ---
 
 <Base title="Contact" description="Écrire à l'équipe Aiffel : essayer Aiffel sur sa ferme, l'installer pour ses adhérents, devenir partenaire, contribuer.">
@@ -11,6 +11,9 @@ import { CONTACT_EMAIL } from "../lib/site";
     <h1>Contact</h1>
     <p class="lead">Agriculteur, CUMA, coopérative, conseiller : une question, envie d'essayer Aiffel ou de contribuer ? Écrivez-nous.</p>
     <div id="erreur" class="notice notice-error" role="alert" hidden></div>
+    <noscript>
+      <p class="notice notice-error">Ce formulaire a besoin de JavaScript. Écrivez-nous directement : <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></p>
+    </noscript>
     <form class="form" id="formulaire" method="post" action="/api/contact">
       <label>Nom <input name="name" required maxlength="120" autocomplete="name" /></label>
       <label>E-mail <input name="email" type="email" required maxlength="200" autocomplete="email" /></label>
@@ -27,6 +30,7 @@ import { CONTACT_EMAIL } from "../lib/site";
         <label>Site web (laisser vide) <input name="website" tabindex="-1" autocomplete="off" /></label>
       </div>
       <input type="hidden" name="started_at" id="started_at" value="" />
+      <input type="hidden" name="altcha" id="altcha" value="" />
       <label class="check">
         <input type="checkbox" name="consent" value="on" required />
         <span>J'accepte que mes coordonnées servent à me répondre (voir <a href="/donnees-personnelles/">données personnelles</a>).</span>
@@ -38,10 +42,13 @@ import { CONTACT_EMAIL } from "../lib/site";
 </Base>
 
 <script>
+  import { contactProof } from "../lib/preuve";
+
   const started = document.getElementById("started_at") as HTMLInputElement | null;
   if (started) started.value = String(Date.now());
   const messages: Record<string, string> = {
     champs: "Le message n'a pas pu être envoyé : vérifiez les champs.",
+    robot: "La vérification anti-robot n'a pas abouti : renvoyez votre message, ou écrivez-nous directement par e-mail.",
     trop: "Trop de messages envoyés depuis votre connexion : réessayez dans quelques minutes.",
     service: "Le formulaire est momentanément indisponible : écrivez-nous directement par e-mail.",
   };
@@ -50,5 +57,24 @@ import { CONTACT_EMAIL } from "../lib/site";
   if (code && box) {
     box.textContent = messages[code] ?? messages.service!;
     box.hidden = false;
+  }
+
+  const form = document.getElementById("formulaire") as HTMLFormElement | null;
+  const proof = document.getElementById("altcha") as HTMLInputElement | null;
+  const button = form?.querySelector<HTMLButtonElement>("button[type=submit]");
+  if (form && proof && button) {
+    const label = button.textContent;
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      button.disabled = true;
+      button.textContent = "Envoi…";
+      proof.value = await contactProof("/api/contact/defi");
+      form.submit();
+    });
+    // Retour arrière du navigateur : la page revient telle quelle, bouton compris.
+    window.addEventListener("pageshow", () => {
+      button.disabled = false;
+      button.textContent = label;
+    });
   }
 </script>
