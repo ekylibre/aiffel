@@ -1,7 +1,20 @@
+import { pbkdf2Sync } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { parse } from "yaml";
+
+/** Défi ALTCHA de test, peu coûteux, dont la solution est `counter`. */
+function contactChallenge(counter: number) {
+  const nonce = "00112233445566778899aabbccddeeff";
+  const salt = "ffeeddccbbaa99887766554433221100";
+  const password = Buffer.alloc(20);
+  password.write(nonce, "hex");
+  password.writeUInt32BE(counter, 16);
+  const derivedKey = pbkdf2Sync(password, Buffer.from(salt, "hex"), 10, 32, "sha256").toString("hex");
+  const parameters = { algorithm: "PBKDF2/SHA-256", nonce, salt, cost: 10, keyLength: 32, keyPrefix: derivedKey.slice(0, 32) };
+  return { challenge: { parameters, signature: "test" }, derivedKey };
+}
 
 const PAGES = ["/", "/fonctionnalites/", "/comparatif/", "/nouveautes/", "/installer/", "/demo/", "/contact/", "/contact/merci/", "/mentions-legales/", "/donnees-personnelles/", "/404.html"];
 const changelog = parse(readFileSync(new URL("../../data/changelog.yml", import.meta.url), "utf8"), { version: "1.1" }) as {
@@ -66,6 +79,24 @@ test("formulaire de contact : champs, piège invisible, consentement, envoi vers
   expect(Number(await page.locator("#started_at").inputValue())).toBeGreaterThan(0);
   await page.goto("/contact/?erreur=trop");
   await expect(page.getByRole("alert")).toContainText("Trop de messages");
+  await page.goto("/contact/?erreur=robot");
+  await expect(page.getByRole("alert")).toContainText("anti-robot");
+});
+
+test("formulaire de contact : la preuve anti-robot est calculée puis envoyée", async ({ page }) => {
+  const { challenge, derivedKey } = contactChallenge(7);
+  await page.route("**/api/contact/defi", (route) => route.fulfill({ json: challenge }));
+  await page.route("**/api/contact", (route) => route.fulfill({ status: 303, headers: { location: "/contact/merci/" } }));
+  await page.goto("/contact/");
+  await page.getByRole("textbox", { name: "Nom" }).fill("Camille Martin");
+  await page.getByRole("textbox", { name: "E-mail" }).fill("camille@example.org");
+  await page.getByRole("textbox", { name: "Message" }).fill("Bonjour, une question.");
+  await page.getByRole("checkbox").check();
+  const sent = page.waitForRequest((request) => request.method() === "POST");
+  await page.getByRole("button", { name: "Envoyer" }).click();
+  const fields = new URLSearchParams((await sent).postData()!);
+  expect(JSON.parse(atob(fields.get("altcha")!))).toEqual({ challenge, solution: { counter: 7, derivedKey } });
+  expect(fields.get("name")).toBe("Camille Martin");
 });
 
 test("aucun défilement horizontal", async ({ page }) => {
